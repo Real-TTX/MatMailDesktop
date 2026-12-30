@@ -110,7 +110,9 @@ jobs:
       - name: Build
         run: dotnet build src/MatMailDesktop -c Release
       # Every page as a picture, to look at.
-      - run: echo "{ \"shots\": \"$PWD/shots\" }" > tests/local.json
+      - name: Where the pictures go
+        run: |
+          echo "{ \"shots\": \"$PWD/shots\" }" > tests/local.json
       - name: Test
         run: dotnet test tests/MatMailDesktop.Tests -c Release --blame-hang-timeout 3m --logger "console;verbosity=normal"
       - name: Test of what is below the windows
