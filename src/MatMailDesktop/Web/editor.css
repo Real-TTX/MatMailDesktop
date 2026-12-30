@@ -1,0 +1,22 @@
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;background:var(--surface);color:var(--text);font:14px/1.5 "Segoe UI Variable Text","Segoe UI",-apple-system,"SF Pro Text",Cantarell,"Noto Sans",sans-serif;scrollbar-color:var(--scroll-thumb) transparent}
+#bar{flex:none;display:flex;flex-wrap:wrap;gap:2px;padding:6px 14px;border-bottom:1px solid var(--border)}
+#bar button{width:32px;height:30px;display:grid;place-items:center;border:0;border-radius:7px;background:none;color:var(--text-muted);cursor:pointer}
+#bar button:hover{background:var(--surface-3);color:var(--text)}
+#bar button.on{background:var(--accent-soft);color:var(--accent-text)}
+#bar button:focus-visible{outline:3px solid var(--focus-ring)}
+#bar i{width:1px;margin:6px 6px;background:var(--border)}
+#link{display:none;flex:none;gap:8px;padding:8px 16px;border-bottom:1px solid var(--border);background:var(--surface-2)}
+#link.open{display:flex}
+#link input{flex:1;min-width:0;height:32px;padding:0 10px;border:1px solid var(--border-strong);border-radius:7px;background:var(--surface);color:var(--text);font:inherit}
+#link button{height:32px;padding:0 14px;border:1px solid var(--border-strong);border-radius:7px;background:var(--surface);color:var(--text);font:inherit;cursor:pointer}
+#page{flex:1;overflow:auto;cursor:text}
+#text{min-height:100%;padding:16px 20px 40px;outline:none;overflow-wrap:break-word}
+#text:empty::before,#text.empty::before{content:attr(data-hint);color:var(--text-faint);position:absolute;pointer-events:none}
+#text img{max-width:100%;height:auto}
+#text a{color:var(--accent-text)}
+#text blockquote{margin:8px 0;padding-left:12px;border-left:2px solid var(--border-strong);color:var(--text-muted)}
+.mm-quote-header,.mm-forward-header{color:var(--text-muted);margin-top:14px}
+.mm-signature{color:var(--text-muted)}
+body.over #page{box-shadow:inset 0 0 0 3px var(--accent)}

@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The windows without a screen, against the small servers in memory of MatMailDesktop.Core.Tests, and against real ones when tests/local.json names them (LiveTests). -->
+  <PropertyGroup>
+    <TargetFramework>$(DesktopTargetFramework)</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="System.Net.Http" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Headless" Version="11.3.22" />
+    <PackageReference Include="Avalonia.Skia" Version="11.3.22" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\MatMailDesktop.Core.Tests\TestPlace.cs;..\MatMailDesktop.Core.Tests\FakeServer.cs;..\MatMailDesktop.Core.Tests\FakeImap.cs" LinkBase="Servers" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\MatMailDesktop.Core\MatMailDesktop.Core.csproj" />
+    <ProjectReference Include="..\..\src\MatMailDesktop\MatMailDesktop.csproj" />
+  </ItemGroup>
+
+</Project>

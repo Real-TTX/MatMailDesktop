@@ -1,0 +1,8 @@
+MatDesktop 0.9.5 – a copy from MatDesign src/MatDesktop (tools/matdesktop-copy.js --client)
+e8b20fc4e1cb9f23f49676a8c2dc9360e31b3fbdc68d8ac7b61830072e43836c  Client/MatDeviceClient.cs
+9788c49e31b960cf76db4d3e913dc9241d97234ea0f5002b8039405828b225f1  Client/MatTokenStore.cs
+1a50d3b7144e7af0cd42365a54696b347b3649ff953c962ccda7a29934d3a1a7  Forms/MatFormModel.cs
+4f63aca4162fa4384b37d63001d9c2e702b825cc6ab65c39251df2c925992af6  Forms/MatGradient.cs
+51e41930ee00f8ac7b48589565807a7704acec164fb1d4017cc3b5fc7e455f53  Forms/MatHsv.cs
+5aa8129876afea88316a0a8b152006cf5ec7f3b0259dfb4289d4f440d076e8a5  Forms/MatOrders.cs
+33e87e9aecd0672bc7a61ca9c6cefd754da52d94ac3732979551971266dea307  MatDesktopInfo.cs
