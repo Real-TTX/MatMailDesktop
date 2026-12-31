@@ -90,6 +90,7 @@ public sealed class ImapSource(MailStore store, MailAccount account, ImapSecret 
         {
             var client = await LineAsync(cancellationToken);
             var found = await FoldersAsync(client, cancellationToken);
+            if (await MakeMissingAsync(client, found, cancellationToken)) found = await FoldersAsync(client, cancellationToken);
             Store.SetFolders(Account.Id, found);
             await between();
             foreach (var folder in Store.Folders(Account.Id).Where(folder => folder.CanSelect).OrderBy(folder => folder.Kind switch { FolderKind.Inbox => 0, FolderKind.Drafts or FolderKind.Sent => 1, FolderKind.Junk or FolderKind.Trash => 3, _ => 2 }))
@@ -101,6 +102,30 @@ public sealed class ImapSource(MailStore store, MailAccount account, ImapSecret 
             }
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested) { throw ImapLink.Translate(exception); }
+    }
+
+    private bool _hasMade;
+
+    /// <summary>A fresh mailbox often has an inbox only; without the others there is no place for what is sent, written, archived or deleted.</summary>
+    private async Task<bool> MakeMissingAsync(ImapClient client, List<FolderNews> found, CancellationToken cancellationToken)
+    {
+        if (_hasMade) return false;
+        _hasMade = true;
+        var isMade = false;
+        foreach (var (kind, name, special) in new[] { (FolderKind.Sent, "Sent", SpecialFolder.Sent), (FolderKind.Drafts, "Drafts", SpecialFolder.Drafts), (FolderKind.Trash, "Trash", SpecialFolder.Trash), (FolderKind.Archive, "Archive", SpecialFolder.Archive) })
+        {
+            if (found.Any(folder => folder.Kind == kind)) continue;
+            try
+            {
+                var root = client.GetFolder(client.PersonalNamespaces[0]);
+                var made = client.Capabilities.Contains(ImapCapability.CreateSpecialUse) ? await root.CreateAsync(name, special, cancellationToken) : await root.CreateAsync(name, true, cancellationToken);
+                if (made is not null) await made.SubscribeAsync(cancellationToken);
+                isMade = true;
+            }
+            // The server does not want it: what needs the folder says so.
+            catch (ImapCommandException) { }
+        }
+        return isMade;
     }
 
     private async Task<List<FolderNews>> FoldersAsync(ImapClient client, CancellationToken cancellationToken)

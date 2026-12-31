@@ -29,8 +29,8 @@ internal sealed class ReaderView : UserControl, IDisposable
     private readonly CancellationTokenSource _left = new();
     private IBrowser? _browser;
     private bool _isBrowserReady, _isRemote;
-    private string _key = "", _drawnBar = "", _html = "";
-    private int _number, _round;
+    private string _key = "", _shownKey = "", _drawnBar = "", _html = "";
+    private int _number, _round, _load;
     private Conversation? _conversation;
     private FolderKind _kind;
     private IReadOnlyList<Message> _messages = [];
@@ -61,7 +61,7 @@ internal sealed class ReaderView : UserControl, IDisposable
     public void ShowMany(int count)
     {
         if (count == 1) return;
-        (_conversation, _key, _messages) = (null, "", []);
+        (_conversation, _key, _shownKey, _messages) = (null, "", "", []);
         _round++;
         _host.IsVisible = false;
         _empty.IsVisible = true;
@@ -84,6 +84,7 @@ internal sealed class ReaderView : UserControl, IDisposable
             _problems.Clear();
             _marked.Clear();
         }
+        if (isNew) _round++;
         if (isNew || isRefresh) Shown = LoadAsync(isNew);
     }
 
@@ -92,19 +93,20 @@ internal sealed class ReaderView : UserControl, IDisposable
 
     private async Task LoadAsync(bool isNew)
     {
-        var round = ++_round;
+        // A newer look at the same conversation replaces an older one, and never what is just being drawn (_round: another conversation).
+        var (round, load) = (_round, ++_load);
         var (conversation, kind) = (_conversation!, _kind);
         try
         {
             var messages = await Task.Run(() => Core.Store.Thread(conversation.Account, conversation.Thread, kind), _left.Token);
-            if (round != _round || messages.Count == 0) return;
+            if (round != _round || load != _load || messages.Count == 0) return;
             var isSame = messages.Select(message => message.Id).SequenceEqual(_messages.Select(message => message.Id));
             _messages = messages;
             // The newest and what is new to the person are open.
             foreach (var message in messages)
                 if (_known.Add(message.Id) && (!message.IsRead || message == messages[^1])) _open.Add(message.Id);
             DrawBar(1);
-            if (!isNew && isSame) { MarkRead(); return; }
+            if (!isNew && isSame && _shownKey == _key) { MarkRead(); return; }
             await DrawAsync(isNew ? messages.FirstOrDefault(message => _open.Contains(message.Id))?.Id : null);
         }
         catch (OperationCanceledException) { }
@@ -165,7 +167,7 @@ internal sealed class ReaderView : UserControl, IDisposable
             return (MessagePage.Write(subject, shown, place, variables), shown.Any(one => one.ShowsRemote));
         }, _left.Token);
         if (page != _number || _left.IsCancellationRequested) return;
-        (_html, _isRemote) = (html, isRemote);
+        (_html, _isRemote, _shownKey) = (html, isRemote, _key);
         await StartBrowserAsync();
         if (page != _number || !_isBrowserReady || _conversation is null) return;
         _empty.IsVisible = false;

@@ -32,7 +32,7 @@ internal sealed class MainWindow : MatWindow
     private Dictionary<string, MailPlace> _places = [];
     private string _drawn = "";
     private WindowPage? _page;
-    private bool _isEmptying;
+    private bool _isEmptying, _isNarrow, _isFitting;
 
     public MainWindow(Shell shell)
     {
@@ -60,13 +60,16 @@ internal sealed class MainWindow : MatWindow
         _nav.FoldChanged += (_, isFolded) =>
         {
             _state.IsFolded = isFolded;
-            Core.Settings.Update(settings => settings with { IsMenuFolded = isFolded });
+            // What a narrow window does by itself is no wish for the next start.
+            if (!_isNarrow && !_isFitting) Core.Settings.Update(settings => settings with { IsMenuFolded = isFolded });
         };
 
         Grid.SetColumn(_host, 1);
         var body = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Children = { _nav, _host } };
         Grid.SetRow(body, 1);
         Content = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Children = { bar, body } };
+
+        SizeChanged += (_, e) => Fit(e.NewSize.Width);
 
         _later.Tick += (_, _) => { _later.Stop(); Refresh(); };
         Core.MailChanged += Later;
@@ -89,6 +92,15 @@ internal sealed class MainWindow : MatWindow
         };
         DrawMenu();
         Go(Inbox);
+    }
+
+    /// <summary>In a narrow window the menu folds, so list and message have room; the person can open it all the same.</summary>
+    private void Fit(double width)
+    {
+        if (width < 1100 == _isNarrow) return;
+        (_isNarrow, _isFitting) = (width < 1100, true);
+        _nav.IsFolded = _isNarrow || Core.Settings.Read().IsMenuFolded;
+        _isFitting = false;
     }
 
     public Shell Shell { get; }

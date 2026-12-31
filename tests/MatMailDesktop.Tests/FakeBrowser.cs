@@ -17,6 +17,8 @@ internal sealed partial class FakeBrowser : IBrowser
 
     public Control Control { get; } = new Border { Background = Avalonia.Media.Brushes.Transparent };
     public string Page { get; private set; } = "";
+    /// <summary>The editor has its text and takes what is typed.</summary>
+    public bool IsReady { get; private set; }
     public string Policy { get; private set; } = "";
     public bool HasScripts => _options.HasScripts;
     public bool IsReader => _options is { HasScripts: false };
@@ -43,6 +45,7 @@ internal sealed partial class FakeBrowser : IBrowser
         if (!_options.HasScripts) return;
         _text = await Http.GetStringAsync(new Uri(address, "text"));
         await PostAsync("ready", "");
+        IsReady = true;
     }
 
     private async Task PostAsync(string path, string body)

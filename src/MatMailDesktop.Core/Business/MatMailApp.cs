@@ -42,6 +42,8 @@ public sealed partial class MatMailApp : IDisposable
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { } // still open in another program
     }
 
+    internal string DeviceName { get; init; } = ComputerName;
+
     public static string ComputerName { get; } = Environment.MachineName.Split('.')[0];
 
     public AppPaths Paths { get; }
@@ -144,7 +146,7 @@ public sealed partial class MatMailApp : IDisposable
     {
         var url = ServerClient.Normalize(address);
         var client = new ServerClient(_http, url, null);
-        var start = await client.StartAsync(ComputerName, cancellationToken);
+        var start = await client.StartAsync(DeviceName, cancellationToken);
         show(start);
         DeviceKey? key;
         while ((key = await client.PollAsync(start.DeviceCode, cancellationToken)) is null) await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(start.Interval, 1, 30)), Time, cancellationToken);

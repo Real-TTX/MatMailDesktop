@@ -171,7 +171,7 @@ public sealed class WindowTests
         await Shot(letter, "50-answer");
         Assert.Equal("Re: Angebot Relaunch", letter.Subject.Text);
         Assert.Contains("Viele Grüße", letter.Editor.Html);
-        await Until(() => Opened[^1].Page.Length > 0);
+        await Until(() => Opened[^1].IsReady);
         await Opened[^1].TypeAsync("<div>Passt, danke!</div>");
         await letter.AddAsync([("plan.txt", "text/plain", new MemoryStream("Plan"u8.ToArray()))]);
         await Shot(letter, "51-file");

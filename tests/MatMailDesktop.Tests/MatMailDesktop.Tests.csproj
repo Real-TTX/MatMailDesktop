@@ -21,7 +21,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="..\MatMailDesktop.Core.Tests\TestPlace.cs;..\MatMailDesktop.Core.Tests\FakeServer.cs;..\MatMailDesktop.Core.Tests\FakeImap.cs" LinkBase="Servers" />
+    <Compile Include="..\MatMailDesktop.Core.Tests\TestPlace.cs;..\MatMailDesktop.Core.Tests\FakeServer.cs;..\MatMailDesktop.Core.Tests\FakeImap.cs;..\MatMailDesktop.Core.Tests\Local.cs" LinkBase="Servers" />
   </ItemGroup>
 
   <ItemGroup>

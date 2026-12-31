@@ -81,10 +81,13 @@ internal sealed class MailPage : WindowPage
         var splitter = new GridSplitter { Width = 9, MinWidth = 0, ZIndex = 1, Background = Brushes.Transparent, ResizeDirection = GridResizeDirection.Columns, Cursor = new Cursor(StandardCursorType.SizeWestEast), Focusable = false };
         splitter.Named(T("Breite der Liste", "Width of the list"));
         splitter.Margin = new Thickness(-4, 0);
-        var grid = new Grid { ColumnDefinitions = { new ColumnDefinition(Math.Clamp(Core.Settings.Read().ListWidth, 300, 700), GridUnitType.Pixel) { MinWidth = 300, MaxWidth = 700 }, new ColumnDefinition(GridLength.Auto), new ColumnDefinition(1, GridUnitType.Star) { MinWidth = 380 } }, Children = { left, splitter, _reader } };
+        var grid = new Grid { ColumnDefinitions = { new ColumnDefinition(Math.Clamp(Core.Settings.Read().ListWidth, 300, 700), GridUnitType.Pixel) { MinWidth = 300, MaxWidth = 700 }, new ColumnDefinition(GridLength.Auto), new ColumnDefinition(1, GridUnitType.Star) { MinWidth = 340 } }, Children = { left, splitter, _reader } };
         Grid.SetColumn(splitter, 1);
         Grid.SetColumn(_reader, 2);
         splitter.DragCompleted += (_, _) => Core.Settings.Update(settings => settings with { ListWidth = Math.Round(grid.ColumnDefinitions[0].ActualWidth) });
+        // In a narrow window the message has the first right to the room.
+        void Fit() => grid.ColumnDefinitions[0].Width = new GridLength(Math.Clamp(Math.Min(Core.Settings.Read().ListWidth, Bounds.Width - 510), 300, 700));
+        SizeChanged += (_, _) => Fit();
         Content = grid;
         Show(place);
     }

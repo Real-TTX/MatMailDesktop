@@ -33,7 +33,7 @@ internal sealed partial class ComposeWindow : MatWindow
     private readonly EditorPage _editor;
     private readonly DispatcherTimer _later = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly TextBlock _saved = Ui.Text("", "MatText.Faint", wraps: false);
-    private bool _isClosing, _isDone, _isBusy;
+    private bool _isClosing, _isDone, _isBusy, _isRefused;
 
     public ComposeWindow(Shell shell, Letter letter)
     {
@@ -51,6 +51,7 @@ internal sealed partial class ComposeWindow : MatWindow
         var senders = Core.Senders;
         foreach (var sender in senders) _from.Items.Add(new ComboBoxItem { Content = sender.Shown, Tag = sender });
         _from.SelectedItem = _from.Items.OfType<ComboBoxItem>().FirstOrDefault(item => item.Tag is Sender one && one.Account == letter.Account && one.Address.Equals(letter.From, StringComparison.OrdinalIgnoreCase));
+        _from.Padding = new Thickness(4, 0);
         _from.Named(T("Von", "From"));
         _from.SelectionChanged += (_, _) => { if ((_from.SelectedItem as ComboBoxItem)?.Tag is Sender sender) _ = ChangeSenderAsync(sender); };
 
@@ -62,9 +63,11 @@ internal sealed partial class ComposeWindow : MatWindow
         (_ccRow, _bccRow) = (Row(T("Kopie", "Cc"), _cc), Row(T("Blindkopie", "Bcc"), _bcc));
         _ccRow.IsVisible = _bccRow.IsVisible = letter.Cc.Count + letter.Bcc.Count > 0;
         _more.IsVisible = !_ccRow.IsVisible;
+        var subject = Row(T("Betreff", "Subject"), _subject);
+        subject.BorderThickness = default;
         var head = new StackPanel { Margin = new Thickness(18, 6, 18, 0) };
         if (senders.Count > 1) head.Children.Add(Row(T("Von", "From"), _from));
-        head.Children.AddRange([Row(T("An", "To"), toLine), _ccRow, _bccRow, Row(T("Betreff", "Subject"), _subject)]);
+        head.Children.AddRange([Row(T("An", "To"), toLine), _ccRow, _bccRow, subject]);
 
         _editor = new EditorPage(shell.Pages, Core.Paths.BrowserFolder, letter.Html, T("Deine Nachricht", "Your message"));
         _editor.Changed += Changed;
@@ -141,6 +144,9 @@ internal sealed partial class ComposeWindow : MatWindow
     private void Changed()
     {
         if (_isDone) return;
+        // What was wrong is being put right.
+        if (_isRefused) _message.Hide();
+        _isRefused = false;
         _saved.Text = "";
         _later.Stop();
         _later.Start();
@@ -323,13 +329,15 @@ internal sealed partial class ComposeWindow : MatWindow
             var written = Written;
             if (!written.Everybody.Any())
             {
+                _isRefused = true;
                 _message.Show(T("An wen soll die Nachricht gehen?", "Who is the message for?"), MatInfoSeverity.Error);
                 _to.Box.Focus();
                 return;
             }
             if (written.Everybody.FirstOrDefault(person => !PeopleField.IsAddress(person)) is { } wrong)
             {
-                _message.Show(F("{0} ist keine E-Mail-Adresse.", "{0} is not an email address.", wrong), MatInfoSeverity.Error);
+                _isRefused = true;
+                _message.Show(F("„{0}“ ist keine E-Mail-Adresse.", "“{0}” is not an email address.", wrong), MatInfoSeverity.Error);
                 return;
             }
             if (written.Files.Count == 0 && _editor.HasOwnWords && SpeaksOfFiles().IsMatch(OwnWords(written.Html))

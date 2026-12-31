@@ -44,6 +44,15 @@ public sealed class ImapTests : IAsyncLifetime
         Assert.Equal(FolderKind.Sent, _app.Store.Folders(_account.Id).Single(folder => folder.Name == "Sent").Kind);
     }
 
+    [Fact]
+    public async Task A_fresh_mailbox_gets_the_folders_it_needs()
+    {
+        _place.Imap.Boxes.RemoveAll(box => box.Name is not ("INBOX" or "Projekte"));
+        await ConnectAsync();
+        Assert.Equal([FolderKind.Inbox, FolderKind.Drafts, FolderKind.Sent, FolderKind.Archive, FolderKind.Trash, FolderKind.Custom], _app.Store.Folders(_account.Id).Select(folder => folder.Kind));
+        Assert.Equal(["Archive", "Drafts", "INBOX", "Projekte", "Sent", "Trash"], _place.Imap.Boxes.Select(box => box.Name).Order(StringComparer.Ordinal));
+    }
+
     [Theory]
     [InlineData("IMAP4rev1 IDLE UIDPLUS MOVE CONDSTORE SPECIAL-USE NAMESPACE PREVIEW LITERAL+")]
     [InlineData("IMAP4rev1 IDLE")]

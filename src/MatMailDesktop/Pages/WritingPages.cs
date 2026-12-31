@@ -48,7 +48,9 @@ internal sealed class SignaturePage : TextPage
         {
             var (fresh, reply) = (new CheckBox { Content = T("Neue Nachrichten", "New messages"), IsChecked = known is not null && account.NewSignatureId == known.Id }, new CheckBox { Content = T("Antworten", "Replies"), IsChecked = known is not null && account.ReplySignatureId == known.Id });
             uses.Add((account, fresh, reply));
-            fields.Children.Add(new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 18, Children = { Ui.Text(account.Title, "MatText.FieldLabel"), fresh, reply } });
+            var title = Ui.Text(account.Title, "MatText.FieldLabel");
+            (title.VerticalAlignment, title.Margin) = (Avalonia.Layout.VerticalAlignment.Center, default);
+            fields.Children.Add(new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 18, Children = { title, fresh, reply } });
         }
         Show(fields);
         Frame.SetFooter(MatPage.FormActions(Save(async () =>

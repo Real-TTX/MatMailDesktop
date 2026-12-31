@@ -60,7 +60,7 @@ public sealed class CloudSync(MatMailApp app, HttpClient http)
     {
         var url = ServerClient.Normalize(address);
         var platform = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "macos" : "linux";
-        var start = await SendAsync<LinkStart>(url, null, HttpMethod.Post, "devices/link", new { deviceName = MatMailApp.ComputerName, platform, appVersion = app.Version, app = App }, cancellationToken);
+        var start = await SendAsync<LinkStart>(url, null, HttpMethod.Post, "devices/link", new { deviceName = app.DeviceName, platform, appVersion = app.Version, app = App }, cancellationToken);
         show(new DeviceStart(start.PollToken, start.Code, start.VerificationUrl, start.IntervalSeconds, start.ExpiresInSeconds));
         while (true)
         {
