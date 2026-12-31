@@ -15,6 +15,8 @@ public sealed partial class ArchiveSource(MailStore store, MailAccount account) 
     /// <summary>How the trash is called among the folders.</summary>
     public const string Trash = ".matmail/trash";
     private readonly string _root = Path.GetFullPath(account.Place!);
+    private FileSystemWatcher? _watcher;
+    private TaskCompletionSource _heard = new();
 
     private sealed record ArchiveHead(string Format, int FormatVersion, string Id, string Name, DateTime CreatedAt);
 
@@ -62,8 +64,11 @@ public sealed partial class ArchiveSource(MailStore store, MailAccount account) 
     {
         try
         {
+            _watcher?.Dispose();
+            _watcher = null;
             // A drive that is not there must not look like an archive without messages.
             if (!File.Exists(Path.Combine(_root, Head))) throw new DirectoryNotFoundException(_root);
+            Listen();
             var found = new List<FolderNews> { new("", Account.Name, Account.Name, FolderKind.Archive) };
             Walk(_root, "", 1, found);
             found.Add(new FolderNews(Trash, "Trash", Trash, FolderKind.Trash));
@@ -127,30 +132,36 @@ public sealed partial class ArchiveSource(MailStore store, MailAccount account) 
         if (fresh.Count > 0 || now.Count != known.Count) Store.SetCursor(folder.Id, RecordJson.Write(now));
     }
 
-    /// <summary>Looks at the folder again when something in it has changed; on a NAS nobody tells, so now and then as well.</summary>
-    public override async Task WaitAsync(CancellationToken cancellationToken)
+    /// <summary>Listens to the folder from before it is read: what comes while it is read, or right after, is heard as well.</summary>
+    private void Listen()
     {
-        var heard = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        FileSystemWatcher? watcher = null;
+        var heard = _heard = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
-            watcher = new FileSystemWatcher(_root) { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite };
+            _watcher = new FileSystemWatcher(_root) { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite };
             void Hear(object sender, FileSystemEventArgs e) { if (!e.FullPath.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)) heard.TrySetResult(); }
-            watcher.Created += Hear;
-            watcher.Changed += Hear;
-            watcher.Deleted += Hear;
-            watcher.Renamed += Hear;
-            watcher.Error += (_, _) => heard.TrySetResult();
-            watcher.EnableRaisingEvents = true;
+            _watcher.Created += Hear;
+            _watcher.Changed += Hear;
+            _watcher.Deleted += Hear;
+            _watcher.Renamed += Hear;
+            _watcher.Error += (_, _) => heard.TrySetResult();
+            _watcher.EnableRaisingEvents = true;
         }
         catch (Exception exception) when (exception is IOException or ArgumentException or UnauthorizedAccessException or PlatformNotSupportedException) { }
-        try
-        {
-            await Task.WhenAny(heard.Task, Task.Delay(TimeSpan.FromMinutes(5), cancellationToken));
-            cancellationToken.ThrowIfCancellationRequested();
-            await Task.Delay(TimeSpan.FromMilliseconds(500), cancellationToken);
-        }
-        finally { watcher?.Dispose(); }
+    }
+
+    /// <summary>Returns when something in the folder has changed since it was read; on a NAS nobody tells, so now and then as well.</summary>
+    public override async Task WaitAsync(CancellationToken cancellationToken)
+    {
+        await Task.WhenAny(_heard.Task, Task.Delay(TimeSpan.FromMinutes(5), cancellationToken));
+        cancellationToken.ThrowIfCancellationRequested();
+        await Task.Delay(TimeSpan.FromMilliseconds(500), cancellationToken);
+    }
+
+    public override ValueTask DisposeAsync()
+    {
+        _watcher?.Dispose();
+        return base.DisposeAsync();
     }
 
     public override async Task<byte[]> FetchAsync(Message message, CancellationToken cancellationToken)

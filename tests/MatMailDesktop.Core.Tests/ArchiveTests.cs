@@ -78,6 +78,17 @@ public sealed class ArchiveTests : IAsyncLifetime
         Assert.True(File.Exists(Path.Combine(Folder, "notiz.txt")));
     }
 
+    [Fact]
+    public async Task What_comes_between_reading_and_waiting_is_heard()
+    {
+        var app = _place.Start();
+        await using var source = new ArchiveSource(app.Store, app.AddArchive(Folder, "Mein Archiv"));
+        await source.PullAsync(() => Task.CompletedTask, default);
+        await File.WriteAllTextAsync(Path.Combine(Folder, "gleich danach.eml"), "Subject: Gleich danach\r\n\r\nText");
+        await Task.Delay(1000);
+        await source.WaitAsync(default).WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
     [Theory]
     [InlineData("  Hallo   Welt. ", "Hallo Welt")]
     [InlineData("AUX", "AUX_")]
