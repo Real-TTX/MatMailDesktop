@@ -14,15 +14,24 @@ internal static class ConversationRow
 {
     public const double Height = 80;
 
+    // In "Sent" and "Drafts" the others count.
+    private static bool IsOwn(FolderKind shownIn) => shownIn is FolderKind.Sent or FolderKind.Drafts;
+
+    private static string WhoOf(Conversation one, FolderKind shownIn) => IsOwn(shownIn)
+        ? one.Newest.To.Length > 0 ? F("An {0}", "To {0}", one.Newest.To) : T("Ohne Empfänger", "No recipient")
+        : string.Join(", ", one.People.Select(name => one.People.Count > 1 ? name.Split(' ')[0] : name));
+
+    /// <summary>What a reader of the screen says.</summary>
+    public static string NameOf(Conversation one, FolderKind shownIn) => $"{(one.Unread > 0 ? T("Ungelesen", "Unread") + ", " : "")}{WhoOf(one, shownIn)}, {one.Newest.Subject}, {Words.Brief(one.Newest.Date)}";
+
     /// <param name="account">Its name, when mail of several accounts stands in the list.</param>
     public static Control Draw(Conversation one, FolderKind shownIn, string? account)
     {
         var newest = one.Newest;
         var isUnread = one.Unread > 0;
         var weight = isUnread ? FontWeight.SemiBold : FontWeight.Normal;
-        // In "Sent" and "Drafts" the others count.
-        var isOwn = shownIn is FolderKind.Sent or FolderKind.Drafts;
-        var who = isOwn ? newest.To.Length > 0 ? F("An {0}", "To {0}", newest.To) : T("Ohne Empfänger", "No recipient") : string.Join(", ", one.People.Select(name => one.People.Count > 1 ? name.Split(' ')[0] : name));
+        var isOwn = IsOwn(shownIn);
+        var who = WhoOf(one, shownIn);
         var name = Line(who, weight);
         var time = Line(Words.Brief(newest.Date), FontWeight.Normal, isUnread ? "Mat.AccentText" : "Mat.TextMuted", "Mat.FontSizeXs");
         time.Margin = new Thickness(8, 0, 0, 0);
@@ -42,7 +51,6 @@ internal static class ConversationRow
         var text = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0), Children = { first, second, third } };
         Grid.SetColumn(text, 1);
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Height = Height, Background = Brushes.Transparent, Children = { Lead(isOwn && newest.To.Length > 0 ? (newest.To, newest.To) : (newest.From, newest.FromAddress), isUnread), text } };
-        AutomationProperties.SetName(row, $"{(isUnread ? T("Ungelesen", "Unread") + ", " : "")}{who}, {newest.Subject}, {Words.Brief(newest.Date)}");
         return row;
     }
 

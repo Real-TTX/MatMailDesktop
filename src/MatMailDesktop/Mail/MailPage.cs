@@ -62,6 +62,8 @@ internal sealed class MailPage : WindowPage
         _list.ItemContainerTheme = Ui.Theme("MatChoiceRow");
         _list.Padding = new Thickness(10, 0, 10, 10);
         _list.ItemsSource = _rows;
+        // A reader of the screen reads the name of the row, not what the program calls it.
+        _list.ContainerPrepared += (_, e) => { if (e.Container.DataContext is Conversation one) Avalonia.Automation.AutomationProperties.SetName(e.Container, ConversationRow.NameOf(one, Place.Kind)); };
         _list.ItemTemplate = new FuncDataTemplate<Conversation>((one, _) => one is null ? null : ConversationRow.Draw(one, Place.Kind, IsMixed ? Core.Account(one.Account)?.Title : null), supportsRecycling: false);
         _list.SelectionChanged += (_, _) => { if (!_isShowing) ShowChosen(); };
         _list.DoubleTapped += (_, _) => _ = ContinueAsync();

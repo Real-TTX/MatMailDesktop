@@ -15,7 +15,7 @@ internal static class Look
     /// <summary>Only on the thread of the window.</summary>
     public static string Variables()
     {
-        var css = new StringBuilder(":root{color-scheme:").Append(IsDark ? "dark" : "light").Append(';');
+        var css = new StringBuilder(":root{color-scheme:").Append(IsDark ? "dark;--tone:28% 28%;--on-tone:55% 84%;--paper-space:16px" : "light;--tone:45% 88%;--on-tone:50% 28%;--paper-space:0").Append(';');
         foreach (var token in Tokens)
         {
             var colour = MatTheme.ColorOf("--mat-" + token, IsDark);

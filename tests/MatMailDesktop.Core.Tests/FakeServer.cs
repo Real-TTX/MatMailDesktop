@@ -168,8 +168,8 @@ public sealed class FakeServer : HttpMessageHandler
             case ("POST", "mail/drafts"): return Json(new { ok = true, draftId = Write(body!, company, "Drafts").Id });
             case ("POST", "mail/send"):
                 if (Mails.Any(mail => mail.Key == (string)body!["key"]! && mail.Folder == FolderOf("Sent", company))) return Json(new { ok = true });
-                SentCount++;
                 Write(body!, company, "Sent");
+                SentCount++;
                 if (Mails.FirstOrDefault(mail => mail.Id == (long?)body!["replyToMessageId"]) is { } original) Touch([original], mail => mail.IsAnswered = true);
                 return Json(new { ok = true });
         }

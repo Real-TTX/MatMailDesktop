@@ -88,11 +88,28 @@ internal sealed class WebView2Browser : NativeControlHost, IBrowser
 
     public void Run(string script) => _ = _controller?.CoreWebView2.ExecuteScriptAsync(script);
 
+    private static Avalonia.Media.Color Surface => MatTheme.ToColor(MatTheme.ColorOf("--mat-surface"));
+    private static WindowClass? _class;
+
+    /// <summary>The engine takes seconds to start on a busy computer: until then its place has the colour of the window as well.</summary>
+    private static string Coloured()
+    {
+        var brush = CreateSolidBrush(Surface.R | Surface.G << 8 | Surface.B << 16);
+        if (_class is null)
+        {
+            var made = new WindowClass { Size = Marshal.SizeOf<WindowClass>(), Procedure = GetProcAddress(GetModuleHandle("user32.dll"), "DefWindowProcW"), Instance = GetModuleHandle(null), Background = brush, Name = "MatMailBrowser" };
+            if (RegisterClassEx(ref made) == 0) return "Static";
+            _class = made;
+        }
+        return _class.Value.Name;
+    }
+
     /// <summary>Before a page has drawn anything it is as light or as dark as the window.</summary>
     private void UseColours()
     {
+        if (_hwnd != IntPtr.Zero && _class is not null) SetClassLongPtr(_hwnd, -10, CreateSolidBrush(Surface.R | Surface.G << 8 | Surface.B << 16));
         if (_controller is null) return;
-        var colour = MatTheme.ToColor(MatTheme.ColorOf("--mat-surface"));
+        var colour = Surface;
         _controller.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, colour.R, colour.G, colour.B);
     }
 
@@ -122,7 +139,7 @@ internal sealed class WebView2Browser : NativeControlHost, IBrowser
 
     protected override IPlatformHandle CreateNativeControlCore(IPlatformHandle parent)
     {
-        _hwnd = CreateWindowEx(0, "Static", "", WsChild | WsVisible | WsClipChildren, 0, 0, 100, 100, parent.Handle, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        _hwnd = CreateWindowEx(0, Coloured(), "", WsChild | WsVisible | WsClipChildren, 0, 0, 100, 100, parent.Handle, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
         _window.TrySetResult(_hwnd);
         return new PlatformHandle(_hwnd, "HWND");
     }
@@ -144,6 +161,33 @@ internal sealed class WebView2Browser : NativeControlHost, IBrowser
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern IntPtr CreateWindowEx(int exStyle, string className, string windowName, int style, int x, int y, int width, int height, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr param);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct WindowClass
+    {
+        public int Size, Style;
+        public IntPtr Procedure;
+        public int ClassExtra, WindowExtra;
+        public IntPtr Instance, Icon, Cursor, Background;
+        public string? Menu;
+        public string Name;
+        public IntPtr SmallIcon;
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "RegisterClassExW")]
+    private static extern ushort RegisterClassEx(ref WindowClass one);
+
+    [DllImport("user32.dll", EntryPoint = "SetClassLongPtrW")]
+    private static extern IntPtr SetClassLongPtr(IntPtr hwnd, int index, IntPtr value);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateSolidBrush(int colour);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetModuleHandleW")]
+    private static extern IntPtr GetModuleHandle(string? name);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Ansi)]
+    private static extern IntPtr GetProcAddress(IntPtr module, string name);
 
     [DllImport("user32.dll")]
     private static extern short GetKeyState(int key);
