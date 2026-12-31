@@ -87,7 +87,8 @@ public sealed class ServerTests : IAsyncLifetime
         Assert.Equal("Bericht", Assert.Single(In(FolderKind.Archive)).Subject);
         Assert.Single(_app.Store.Messages(new MailView { Query = "umsatz" }));
         Assert.NotEmpty(await _app.RawAsync(In(FolderKind.Archive)[0], default));
-        Assert.Equal(LetterState.Waiting, Assert.Single(_app.Store.Letters()).State);
+        // The program that has just started tries at once: for a moment the letter is on its way again.
+        Assert.True(Assert.Single(_app.Store.Letters()).State is LetterState.Waiting or LetterState.Sending);
         await Until(() => _app.Status(_account).State == SourceState.Away);
         _place.Server.IsAway = false;
         _app.Refresh();
