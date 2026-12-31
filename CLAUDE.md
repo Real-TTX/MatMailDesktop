@@ -4,47 +4,54 @@ Guidance for working in this repository. Keep it in sync with the code.
 
 ## What this is
 
-**MatMail for Windows, macOS and Linux**: the calendar, lists, meals, recipes and board of a [MatMail](https://github.com/Real-TTX/MatMail) server in a native window. It has no data of its own.
-The name people see is **MatMail**; "Desktop" appears only in About and in the name of the repository. Bundle `info.schmoldt.matmail.desktop`, device client `matmail-desktop`, accent `#b0506e`.
+**MatMail for Windows, macOS and Linux**: a calm mail client for a [MatMail](https://github.com/Real-TTX/MatMail) server, for mailboxes at a provider (IMAP and SMTP), and for an archive on this device. ThixMail, the Outlook-like client of ThixOffice, is another program: no ribbon and no calendar here.
+The name people see is **MatMail**; "Desktop" appears only in About and in the name of the repository. Bundle `info.schmoldt.matmail.desktop`, device client `matmail-desktop`, app id in MatCloud `matmail`, accent `#475569`.
 
-Stack: .NET 10, C#, **Avalonia 11.3** without XAML, with **MatDesktop** (`src/MatMailDesktop/MatDesktop` and `src/MatMailDesktop.Core/MatDesktop`, copies from MatDesign: never edit), SkiaSharp 2.88.
-The interface is `/api/apps/v1` (MatMail: `docs/APP-API.md`); a change of it begins there. In MatCloud (`FamilyHost.Cloud`) the same calls are at `/api/v1/family` and the sign-in is
-MatCloud's own; `FamilyClient` is the only place that knows the difference. `LiveTests` take both (`MATMAIL_HOST=cloud`).
+Stack: .NET 10, C#, **Avalonia 11.3** without XAML, **MatDesktop** (`src/MatMailDesktop/MatDesktop` and `src/MatMailDesktop.Core/MatDesktop`, copies from MatDesign: never edit), MailKit, HtmlSanitizer, SQLite with FTS5, SkiaSharp 2.88.
+The server speaks `/api/apps/v1` (MatMail: `docs/APP-API.md`); a change of it begins there. The archive, the records in MatCloud and the outbox are described in `docs/FORMAT.md`: MatMailMobile reads and writes the same, so change it in both.
 
 ## Build, run, test
 
-- **Build:** `dotnet build src/MatMailDesktop`. Expected: 0 warnings. On Windows the framework is `net10.0-windows…`, elsewhere `net10.0` (`DesktopTargetFramework`).
-- **Run:** `dotnet run --project src/MatMailDesktop`, with `MATMAIL_DATA_DIR=<folder>` beside an installed MatMail.
-- **Tests:** `dotnet test tests/MatMailDesktop.Tests --blame-hang-timeout 3m`. They run against `FakeFamily`, a small MatMail in memory; its day is 2026-12-29.
-  - `WindowTests` opens every page in German and English, wide and narrow, and fails for a cut-off button or a word that does not fit. `MATMAIL_SHOTS=<folder>` keeps a picture of every page,
-    `MATMAIL_SHOTS_THEME=dark` dark ones: look at them after a change of a page. The pictures of the README (`docs/images`) come from there.
-  - `LiveTests` do everything the program can do against a real TEST MatMail (`MATMAIL_SERVER`, `MATMAIL_TOKEN`, `MATMAIL_OTHER_TOKEN`; tokens from `scripts/test-token.mjs <url> matmail-desktop`
-    of MatMail). Run them after every change of the interface: the fake only answers what we think a server says.
+- **Build:** `dotnet build MatMailDesktop.slnx`. Expected: 0 warnings. On Windows the framework is `net10.0-windows…`, elsewhere `net10.0` (`DesktopTargetFramework`).
+- **Run:** `dotnet run --project src/MatMailDesktop -- --data-dir <folder>`: beside an installed MatMail. There are no environment variables, and there will be none.
+- **Tests**, one run at a time on one computer: `dotnet test tests/MatMailDesktop.Core.Tests` (no window) and `dotnet test tests/MatMailDesktop.Tests` (every window without a screen), each with `--blame-hang-timeout 1m`.
+  - The small servers of the tests (`FakeServer`, `FakeImap`, `FakeCloud`) are in memory. `LiveTests` do the same against real trial servers, named in `tests/local.json` (`tests/README.md`): run them after every change of what goes over the line, the fakes only answer what we think a server says. Never a real mailbox.
+  - `WindowTests` fail for a cut-off button or a word that does not fit. `"shots"` in `tests/local.json` keeps a picture of every page, `"theme": "dark"` dark ones: look at them after a change of a page. The view of a message is a native browser and stays empty there: look at it in the program.
 - **Setup:** `scripts/check-setup.ps1 <MatMailSetup.exe>` installs and removes for real: only in the CI.
+- A push to `main` publishes, `dev` only builds and tests.
 
 ## Map
 
 ```
 src/MatMailDesktop.Core    no window
-  Business/        MatMailApp (what one running program shares, connect, disconnect), Family (the questions and changes, the connection, live), Reminders, Updates, Installation, Autostart, LinuxApp, LauncherLink
-  Server/          FamilyClient (the requests, the sign-in of a device, the line for changes)
-  Models/          Records (the answers and what forms send), Rule (a series), AppSettings
-  Infrastructure/  AppPaths, KeptAnswers (every answer as a file for the next start and for the time without a server), TokenStore, JsonFile, FileLog
+  Business/        MatMailApp (what one running program shares; .Actions: everything a person does), SourceRunner (one per account: rounds, operations, letters), Updates, Installation, Autostart, LinuxApp, LauncherLink
+  Sources/         MailSource (what a source can do), ServerSource + ServerClient (MatMail), ImapSource + ImapLink, ArchiveSource (.eml files), AutoConfig + DnsLookup (the servers of an address)
+  Store/           MailStore (one SQLite file: folders, messages, records, letters, operations), SearchText (the language of the search)
+  Cloud/           CloudSync (accounts, signatures, templates, saved searches)
+  Reading/         MailRenderer (a message as safe HTML, its attachments)
+  Writing/         Writer (new, answer, forward, mailto), LetterBuilder, MimeText, SafeHtml
+  Models/          the records of all this, AppSettings
+  Infrastructure/  AppPaths, Secrets, JsonFile, FileLog
 src/MatMailDesktop
-  Program, App (one instance, setup, end), MainWindow (menu, circles, which page), TrayIcon (reminders), Updater, Words (days and times as words), Ui (short ways to a control)
-  Controls/        People, Fields (dates, series, pictures), Rows (events, tasks, posts as rows), Panels (CardGrid, SideBySide, FittingLines), MonthGrid, PhotoView
-  Pages/           one file per area; Page is the base (asking, saving, errors at their field)
+  Program, App (one instance, setup, end), Shell (what the windows share), MainWindow (menu, search, keys), TrayIcon, Updater, Words, Ui
+  Mail/            MailPage (list and what is done with it), ConversationRow, ReaderView (the open conversation)
+  Writing/         ComposeWindow, PeopleField
+  Browser/         IBrowser with WebView2, WKWebView and WebKitGTK; LocalPages (the pages they load), MessagePage, EditorPage, Look (colours)
+  Pages/, Dialogs/ one file per area; Page is the base (saving, errors at their field)
+  Web/             styles and the script of the editor
 ```
 
 ## Rules
 
-- **Pages ask `Family`, never `FamilyClient`** and know nothing of HTTP. `Page` shows the kept answer first and the new one when it comes (`ShowAsync`).
-- **The server decides who may do what.** `CanEdit`, `IsAdmin`, `CanDelete` hide the buttons; a refusal comes with a sentence that is shown as it is, at its field if it names one.
-- **Days are `DateOnly`, times `TimeOnly`**, never a moment: an event at 17:00 stays there in every zone. An unknown part of a series is shown and not changed.
-- **A list page and a page of its own to edit**, no inline editing. Footer of a form: `MatPage.FormActions(save, back, delete)`. Only a comment, a new entry of a list and checking off happen in place.
-- **The title bar is 68 px**, from MatDesktop. The ways through weeks and months stand in the toolbar below the title, or a narrow window has no room for the title.
-- **Colours** only from MatDesktop (`Use(...)`), except those of members and lists, which come from the server. Something on or off is a `Chip`, never a bare `ToggleButton`.
-- **Texts** as pairs `T("Deutsch", "English")`, `F(...)` with values; the words of the web app. One short sentence that says what to do.
-- **The token** lies in `TokenStore` only (DPAPI, keychain, keyring), never in the settings, a log or an argument.
-- **Notifications** only for what the person did not cause: reminders, posts of others.
-- **Git**: commit under the user's name only, never a Claude/Anthropic co-author trailer or a "generated with" line. A push to `main` publishes, `dev` only builds.
+- **The store is what the windows show.** A change goes into the store at once and into the line of operations; `SourceRunner` carries it to the source. Windows never ask a source for a list.
+- **A letter goes out once.** `clientId` is made with the letter and stays. The states are in `docs/FORMAT.md`; what is unclear is said, never sent again by itself.
+- **A password goes only to servers a person has confirmed on this device**: one that came from MatCloud or was changed asks again, and so does another certificate. Without encryption only on this computer.
+- **Mail is hostile.** A browser without scripts shows it, from a place of its own with a strict policy (`LocalPages`, `MessagePage.Policy`). Nothing comes from the internet before the person says so; links open in the browser of the system. New HTML goes through `MailRenderer` or `SafeHtml`.
+- **The pages in the browser follow the look of MatMail**, not that of the system: colours from `Look`, never `prefers-color-scheme`.
+- **Keys** lie in `Secrets` only (DPAPI, keychain, keyring), never in the settings, a log, an argument or a record of MatCloud. Texts and subjects of mail are not logged either.
+- **MatCloud takes two computers with the same name for one**: the later sign-in ends the earlier one. Tests give each its own `DeviceName`.
+- **A list page and a page of its own to edit**, no inline editing. Footer of a form: `MatPage.FormActions(save, back, delete)`.
+- **The title bar is 68 px**, from MatDesktop, never an own size. Colours only from MatDesktop (`Use(...)`), except the circles of people.
+- **Texts** as pairs `T("Deutsch", "English")`, `F(...)` with values, with "du". One short sentence that says what to do.
+- **Notifications** only for new mail in an inbox.
+- **Git**: commit under the user's name only, never a Claude/Anthropic co-author trailer or a "generated with" line.
