@@ -26,7 +26,7 @@ Passwords and keys lie in the protected storage of the system (DPAPI, keychain, 
 
 ## State
 
-In development, no release yet. Not in it: sign-in with Google or Microsoft (Outlook.com and Microsoft 365 no longer take a password), printing, encryption of messages (S/MIME, PGP).
+[Download](https://github.com/Real-TTX/MatMailDesktop/releases/tag/release-channel): `MatMailSetup.exe` for Windows, `.dmg` for macOS, `.tar.gz` for Linux. Installed versions update themselves. Not in it yet: sign-in with Google or Microsoft (Outlook.com and Microsoft 365 no longer take a password), printing, encryption of messages (S/MIME, PGP).
 
 ## Building
 
