@@ -49,6 +49,8 @@ public sealed partial class FakeImap : IDisposable
     public List<Box> Boxes { get; } = [];
     public List<string> Commands { get; } = [];
     public Box this[string name] => Boxes.First(box => box.Name == name);
+    /// <summary>Something happens in the mailbox at this command.</summary>
+    public Action<string>? Hears { get; set; }
     /// <summary>Refuses to talk.</summary>
     public bool IsAway { get; set; }
     /// <summary>Said to a command that begins like this: NO.</summary>
@@ -119,6 +121,7 @@ public sealed partial class FakeImap : IDisposable
     private async Task ServeAsync(TcpClient client)
     {
         Box? box = null;
+        var told = 0;
         try
         {
             using var _ = client;
@@ -133,6 +136,7 @@ public sealed partial class FakeImap : IDisposable
                 var isUid = verb == "UID";
                 if (isUid) (verb, rest) = rest.Split(' ', 2) is [var inner, var more] ? (inner.ToUpperInvariant(), more) : (rest, "");
                 lock (_gate) Commands.Add(verb is "LOGIN" or "AUTHENTICATE" ? verb : $"{verb} {rest}");
+                Hears?.Invoke(verb is "LOGIN" or "AUTHENTICATE" ? verb : $"{verb} {rest}");
                 if (IsAway) return;
                 if (command[(tag.Length + 1)..].StartsWith(Refuses, StringComparison.OrdinalIgnoreCase)) { await Say(tag + " NO refused here"); continue; }
                 var done = "OK done";
@@ -159,7 +163,7 @@ public sealed partial class FakeImap : IDisposable
                         if (box is null) { done = "NO [NONEXISTENT] none"; break; }
                         await Say("* FLAGS (\\Answered \\Flagged \\Deleted \\Seen \\Draft)");
                         await Say("* OK [PERMANENTFLAGS (\\Answered \\Flagged \\Deleted \\Seen \\Draft \\*)] ok");
-                        await Say($"* {box.Mails.Count} EXISTS");
+                        await Say($"* {told = box.Mails.Count} EXISTS");
                         await Say("* 0 RECENT");
                         await Say($"* OK [UIDVALIDITY {box.Validity}] ok");
                         await Say($"* OK [UIDNEXT {box.Next}] ok");
@@ -216,8 +220,10 @@ public sealed partial class FakeImap : IDisposable
                         Changed += Hear;
                         try
                         {
+                            // What came before the waiting is said now, as a server does.
+                            if (box!.Mails.Count > told) await Say($"* {told = box.Mails.Count} EXISTS");
                             var end = ReadLineAsync(stream);
-                            while (await Task.WhenAny(end, heard.WaitAsync(_stop.Token)) != end) await Say($"* {box!.Mails.Count} EXISTS");
+                            while (await Task.WhenAny(end, heard.WaitAsync(_stop.Token)) != end) await Say($"* {told = box!.Mails.Count} EXISTS");
                         }
                         finally { Changed -= Hear; }
                         break;

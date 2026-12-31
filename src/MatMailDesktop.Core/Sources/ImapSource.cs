@@ -105,6 +105,8 @@ public sealed class ImapSource(MailStore store, MailAccount account, ImapSecret 
     }
 
     private bool _hasMade;
+    /// <summary>What the inbox had when it was looked at once more: a server that counts in its own way does not keep us running.</summary>
+    private (uint Next, int Count) _looked;
 
     /// <summary>A fresh mailbox often has an inbox only; without the others there is no place for what is sent, written, archived or deleted.</summary>
     private async Task<bool> MakeMissingAsync(ImapClient client, List<FolderNews> found, CancellationToken cancellationToken)
@@ -264,6 +266,14 @@ public sealed class ImapSource(MailStore store, MailAccount account, ImapSecret 
                 return;
             }
             var inbox = await OpenAsync(client, "INBOX", FolderAccess.ReadOnly, cancellationToken);
+            // What came while the other folders were looked at is there already: nobody will tell of it any more.
+            var mark = Store.Folders(Account.Id).FirstOrDefault(folder => folder.Kind == FolderKind.Inbox) is { } here ? RecordJson.Read<Mark>(here.Cursor) : null;
+            var now = (inbox.UidNext?.Id ?? 0, inbox.Count);
+            if (mark is not null && now != (mark.Next, mark.Count) && now != _looked)
+            {
+                _looked = now;
+                return;
+            }
             // Providers end a waiting line after half an hour, routers earlier. The other folders are looked at then, too.
             using var done = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             done.CancelAfter(TimeSpan.FromMinutes(5));

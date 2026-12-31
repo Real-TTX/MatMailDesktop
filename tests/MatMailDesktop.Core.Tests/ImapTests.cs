@@ -53,6 +53,21 @@ public sealed class ImapTests : IAsyncLifetime
         Assert.Equal(["Archive", "Drafts", "INBOX", "Projekte", "Sent", "Trash"], _place.Imap.Boxes.Select(box => box.Name).Order(StringComparer.Ordinal));
     }
 
+    [Fact]
+    public async Task Mail_that_comes_while_the_other_folders_are_looked_at_is_not_missed()
+    {
+        var isFirst = true;
+        _place.Imap.Hears = line =>
+        {
+            if (!line.Contains("Trash", StringComparison.Ordinal) || line.Contains("LIST", StringComparison.Ordinal) || !isFirst) return;
+            isFirst = false;
+            _place.Imap.Put("INBOX", Mail("Dazwischen"));
+        };
+        await ConnectAsync();
+        await Until(() => In(FolderKind.Inbox).Count == 1);
+        Assert.False(isFirst);
+    }
+
     [Theory]
     [InlineData("IMAP4rev1 IDLE UIDPLUS MOVE CONDSTORE SPECIAL-USE NAMESPACE PREVIEW LITERAL+")]
     [InlineData("IMAP4rev1 IDLE")]
