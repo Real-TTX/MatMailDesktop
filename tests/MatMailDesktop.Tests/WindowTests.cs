@@ -440,7 +440,9 @@ public sealed class WindowTests
         Assert.Equal(3, page.Chosen.Count);
         Click(window, At(window, Row(window, page.Rows[1].Newest.Subject)));
         await Until(() => page.Chosen.Count == 1 && page.Chosen[0].Key == page.Rows[1].Key && !page.IsChoosing);
-        Click(window, At(window, Row(window, page.Rows[0].Newest.Subject)), OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control);
+        // The list asks the platform which key adds one. The one without a screen says Ctrl, also on a Mac.
+        var adds = Avalonia.Application.Current!.PlatformSettings!.HotkeyConfiguration.CommandModifiers.HasFlag(KeyModifiers.Meta) ? RawInputModifiers.Meta : RawInputModifiers.Control;
+        Click(window, At(window, Row(window, page.Rows[0].Newest.Subject)), adds);
         await Until(() => page.Chosen.Count == 2 && page.IsChoosing);
     });
 
