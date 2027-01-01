@@ -318,7 +318,7 @@ public sealed partial class MatMailApp : IDisposable
             {
                 var parsed = MimeText.Load(raw);
                 var text = MimeText.PlainText(parsed);
-                Store.Keep(message.Id, raw, text, MimeText.Preview(text), Reading.MailRenderer.Attachments(parsed).Count > 0);
+                Store.Keep(message.Id, raw, text, MimeText.Preview(text), [.. Reading.MailRenderer.Attachments(parsed).Select(file => file.Name)]);
             }, cancellationToken);
         return raw;
     }

@@ -49,6 +49,8 @@ public sealed class FakeServer : HttpMessageHandler
     public (string Path, int Status, string Message)? Refuses { get; set; }
     /// <summary>The backup: every cursor from before is worth nothing.</summary>
     public int Epoch { get; set; } = 1;
+    /// <summary>False: a server from before the names of attachments.</summary>
+    public bool KnowsNames { get; set; } = true;
     public int SentCount { get; private set; }
 
     public FakeServer()
@@ -122,11 +124,12 @@ public sealed class FakeServer : HttpMessageHandler
     }
 
     private string Cursor(long change) => $"{Epoch}.{change}";
-    private static object Shown(Mail mail) => new
+    private object Shown(Mail mail) => new
     {
         id = mail.Id, mailboxId = 1, folderId = mail.Folder, messageId = mail.Message.MessageId, threadKey = mail.Thread, subject = mail.Message.Subject, fromName = mail.Message.From.Mailboxes.FirstOrDefault()?.Name, fromAddress = mail.Message.From.Mailboxes.FirstOrDefault()?.Address,
         toSummary = string.Join(", ", mail.Message.To.Mailboxes.Select(one => one.Name ?? one.Address)), preview = (mail.Message.TextBody ?? "").Trim(), receivedDate = mail.Came, sizeBytes = mail.Raw.Length, isRead = mail.IsRead, isStarred = mail.IsStarred, isAnswered = mail.IsAnswered,
-        isForwarded = false, isDraft = mail.IsDraft, isDeleted = false, hasAttachments = mail.Message.Attachments.Any(), somethingNew = 1
+        isForwarded = false, isDraft = mail.IsDraft, isDeleted = false, hasAttachments = mail.Message.Attachments.Any(), somethingNew = 1,
+        attachmentNames = KnowsNames ? mail.Message.Attachments.OfType<MimePart>().Select(part => part.FileName) : null
     };
 
     private HttpResponseMessage Answer(string method, string path, System.Collections.Specialized.NameValueCollection query, JsonNode? body, long company, (string Name, byte[] Data) upload)
@@ -150,7 +153,7 @@ public sealed class FakeServer : HttpMessageHandler
                     signatures = new[] { new { id = 1, name = "Büro", html = "<p>Viele Grüße<br>Anna</p>", isDefault = true, scope = "User", mailboxId = (long?)null } }
                 });
             case (_, "sync/state"):
-                return Json(new { folders = folders.Select(folder => new { id = folder.Id, mailboxId = company, cursor = Cursor(Of(folder.Id).Select(mail => mail.Change).DefaultIfEmpty(0).Max()), total = Of(folder.Id).Count(), unread = Of(folder.Id).Count(mail => !mail.IsRead) }) });
+                return Json(new { hasAttachmentNames = KnowsNames, folders = folders.Select(folder => new { id = folder.Id, mailboxId = company, cursor = Cursor(Of(folder.Id).Select(mail => mail.Change).DefaultIfEmpty(0).Max()), total = Of(folder.Id).Count(), unread = Of(folder.Id).Count(mail => !mail.IsRead) }) });
             case (_, "mail/messages/flags"):
                 Touch(Named(), mail =>
                 {

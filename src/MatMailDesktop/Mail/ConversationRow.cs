@@ -25,7 +25,7 @@ internal static class ConversationRow
     public static string NameOf(Conversation one, FolderKind shownIn) => $"{(one.Unread > 0 ? T("Ungelesen", "Unread") + ", " : "")}{WhoOf(one, shownIn)}, {one.Newest.Subject}, {Words.Brief(one.Newest.Date)}";
 
     /// <param name="account">Its name, when mail of several accounts stands in the list.</param>
-    public static Control Draw(Conversation one, FolderKind shownIn, string? account)
+    public static Control Draw(MailPage page, Conversation one, FolderKind shownIn, string? account)
     {
         var newest = one.Newest;
         var isUnread = one.Unread > 0;
@@ -50,7 +50,7 @@ internal static class ConversationRow
         third.Children.Add(Line(newest.Preview, FontWeight.Normal, "Mat.TextMuted", "Mat.FontSizeSm"));
         var text = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0), Children = { first, second, third } };
         Grid.SetColumn(text, 1);
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Height = Height, Background = Brushes.Transparent, Children = { Lead(isOwn && newest.To.Length > 0 ? (newest.To, newest.To) : (newest.From, newest.FromAddress), isUnread), text } };
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Height = Height, Background = Brushes.Transparent, Children = { Lead(page, isOwn && newest.To.Length > 0 ? (newest.To, newest.To) : (newest.From, newest.FromAddress), isUnread), text } };
         return row;
     }
 
@@ -58,13 +58,12 @@ internal static class ConversationRow
         new TextBlock { Text = text.ReplaceLineEndings(" "), FontWeight = weight, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1, MaxWidth = width, VerticalAlignment = VerticalAlignment.Center }.Use(TextBlock.ForegroundProperty, colour).Use(TextBlock.FontSizeProperty, size);
 
     /// <summary>The circle with the initials; unread mail has a dot at it.</summary>
-    private static Panel Lead((string Name, string Address) person, bool isUnread)
+    private static PickArea Lead(MailPage page, (string Name, string Address) person, bool isUnread)
     {
         var avatar = Avatar(person.Name, person.Address, 38);
-        var lead = new Panel { VerticalAlignment = VerticalAlignment.Center, Children = { avatar } };
-        if (isUnread) lead.Children.Add(new Border { Width = 11, Height = 11, CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(2), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, -1, -2, 0) }
+        // At the upper right of the circle, which stands in the middle of the row.
+        return new PickArea(page, avatar, !isUnread ? null : new Border { Width = 11, Height = 11, CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(2), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, Margin = new Thickness(0, -29, -2, 0) }
             .Use(Border.BackgroundProperty, "Mat.Accent").Use(Border.BorderBrushProperty, "Mat.Surface"));
-        return lead;
     }
 
     public static Border Avatar(string name, string address, double size)

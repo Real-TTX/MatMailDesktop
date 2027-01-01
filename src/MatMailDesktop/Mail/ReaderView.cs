@@ -60,14 +60,33 @@ internal sealed class ReaderView : UserControl, IDisposable
 
     public void ShowMany(int count)
     {
-        if (count == 1) return;
         (_conversation, _key, _shownKey, _messages) = (null, "", "", []);
         _round++;
         _host.IsVisible = false;
         _empty.IsVisible = true;
         _empty.Content = count == 0 ? new MatEmptyState("mail-open", T("Keine Nachricht gewählt", "No message chosen"), T("Wähle links eine Unterhaltung.", "Choose a conversation on the left."))
-            : new MatEmptyState("check", F("{0} Unterhaltungen gewählt", "{0} conversations chosen", count), T("Die Knöpfe oben gelten für alle.", "The buttons above apply to all of them."));
-        DrawBar(count);
+            : ActionsFor(count);
+        DrawBar(0);
+    }
+
+    /// <summary>What can be done with all that is chosen.</summary>
+    private StackPanel ActionsFor(int count)
+    {
+        var (kind, chosen) = (_page.Place.Kind, _page.Chosen);
+        List<Button> all = [];
+        if (kind is not (FolderKind.Archive or FolderKind.Trash or FolderKind.Sent or FolderKind.Drafts)) all.Add(Ui.Button("archive", T("Archivieren", "Archive"), _page.Archive));
+        all.Add(Ui.Button("folder-move", T("Verschieben", "Move"), _page.Move));
+        all.Add(Ui.Button("trash", T("Löschen", "Delete"), _page.Delete));
+        all.Add(chosen.Any(one => one.Unread > 0) ? Ui.Button("mail-open", T("Gelesen", "Read"), _page.ToggleRead) : Ui.Button("mail", T("Ungelesen", "Unread"), _page.ToggleRead));
+        all.Add(Ui.Button("star", chosen.All(one => one.IsStarred) ? T("Markierung entfernen", "Remove the star") : T("Markieren", "Star"), _page.ToggleStar));
+        if (kind is not (FolderKind.Sent or FolderKind.Drafts)) all.Add(Ui.Button("spam", kind == FolderKind.Junk ? T("Kein Spam", "Not spam") : "Spam", _page.Spam));
+        var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = 440, ItemsAlignment = WrapPanelItemsAlignment.Center };
+        foreach (var one in all) one.Margin = new Thickness(4);
+        buttons.Children.AddRange(all);
+        var last = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, HorizontalAlignment = HorizontalAlignment.Center };
+        if (_page.More is > 0 and var more) last.Children.Add(Ui.Link(F("Alle {0:N0} auswählen", "Choose all {0:N0}", more), () => _ = _page.ChooseMoreAsync()));
+        last.Children.Add(Ui.Button("x", T("Auswahl aufheben", "Clear the selection"), _page.ChooseNone).Themed("MatButton.Ghost"));
+        return new StackPanel { Spacing = 14, Margin = new Thickness(16), Children = { new MatEmptyState("check", MatMailDesktop.Words.Count(count, T("1 Unterhaltung gewählt", "1 conversation chosen"), T("{0:N0} Unterhaltungen gewählt", "{0:N0} conversations chosen")), T("Nimm einen Knopf, oder zieh sie in einen Ordner.", "Take a button, or drag them to a folder.")), buttons, last } };
     }
 
     public void Show(Conversation? conversation, FolderKind kind, bool isRefresh = false)

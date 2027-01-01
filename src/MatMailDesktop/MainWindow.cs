@@ -10,6 +10,8 @@ using MatDesktop;
 using MatMailDesktop.Core.Business;
 using MatMailDesktop.Core.Cloud;
 using MatMailDesktop.Core.Models;
+using MatMailDesktop.Core.Store;
+using MatMailDesktop.Dialogs;
 using MatMailDesktop.Mail;
 using MatMailDesktop.Pages;
 
@@ -30,6 +32,7 @@ internal sealed class MainWindow : MatWindow
     private readonly DispatcherTimer _later = new() { Interval = TimeSpan.FromMilliseconds(150) }, _typing = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private readonly string _command = OperatingSystem.IsMacOS() ? "⌘" : T("Strg+", "Ctrl+");
     private Dictionary<string, MailPlace> _places = [];
+    private readonly Button _filter;
     private string _drawn = "";
     private WindowPage? _page;
     private bool _isEmptying, _isNarrow, _isFitting;
@@ -45,9 +48,12 @@ internal sealed class MainWindow : MatWindow
 
         _state = new StateLine(() => ShowSettings(SettingsTab.Accounts)) { IsFolded = saved.IsMenuFolded };
         SearchBox = new TextBox { Watermark = T("E-Mails durchsuchen", "Search mail"), MaxWidth = 520, MinWidth = 220, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Center }.Themed("MatSearchBox").Named(T("E-Mails durchsuchen", "Search mail"));
-        ToolTip.SetTip(SearchBox, T("Zum Beispiel: von:anna betreff:rechnung hat:anhang", "For example: from:anna subject:invoice has:attachment"));
+        ToolTip.SetTip(SearchBox, T("Zum Beispiel: von:anna datei:pdf größer:5M", "For example: from:anna filename:pdf larger:5M"));
         SearchBox.TextChanged += (_, _) => { _typing.Stop(); if (!_isEmptying) _typing.Start(); };
         SearchBox.AddHandler(KeyDownEvent, OnSearchKey, RoutingStrategies.Tunnel);
+        _filter = Ui.Icon("sliders", T("Suche filtern", "Filter the search"), () => _ = FilterAsync());
+        (_filter.Width, _filter.Height, _filter.MinHeight, _filter.Padding, _filter.Margin) = (30, 30, 0, default, new Thickness(0, 0, 3, 0));
+        SearchBox.InnerRightContent = _filter;
         _typing.Tick += (_, _) => { _typing.Stop(); SearchNow(); };
         var bar = new MatTitleBar { AppName = App.ProductName, Logo = Ui.Logo, WordMark = Ui.WordMark(), Center = SearchBox };
         _nav.TitleBar = bar;
@@ -188,7 +194,25 @@ internal sealed class MainWindow : MatWindow
             if (Where == Search) Go(Inbox);
             return;
         }
+        // Said already: what is chosen there stays.
+        if (_page is MailPage { Place: { Key: Search } place } && place.View.Query == text) return;
         if (Core.Accounts.Count > 0) ShowMail(new MailPlace(Search, T("Suche", "Search"), new MailView { Query = text }, FolderKind.Custom));
+    }
+
+    /// <summary>Searches for a text at once, as if somebody had typed it.</summary>
+    public void Find(string text)
+    {
+        _isEmptying = true;
+        SearchBox.Text = text;
+        SearchBox.CaretIndex = text.Length;
+        _typing.Stop();
+        Ui.Post(() => _isEmptying = false);
+        SearchNow();
+    }
+
+    private async Task FilterAsync()
+    {
+        if (await FilterDialog.AskAsync(this, Core, SearchFilter.Parse(SearchBox.Text, SearchWords.Folders(Core))) is { } filter) Find(filter.Compose());
     }
 
     private void EmptySearch()
@@ -210,6 +234,17 @@ internal sealed class MainWindow : MatWindow
     }
 
     // ------------------------------------------------------------------------------------------------ the menu
+
+    /// <summary>The folder mail is dropped into at an entry of the menu. Those above stand for a folder only when the account of the mail has just one of the kind.</summary>
+    /// <returns>null when the entry does not take these messages.</returns>
+    internal Folder? FolderOf(string key, IReadOnlyList<Message> messages)
+    {
+        if (messages.Count == 0 || !_places.TryGetValue(key, out var place)) return null;
+        var folder = place.Folder;
+        if (folder is null && key is Inbox or Sent && messages.Select(message => message.Account).Distinct().Count() == 1
+            && Core.Store.Folders(messages[0].Account).Where(one => one.Kind == place.Kind).ToList() is [var only]) folder = only;
+        return folder is not null && Core.CanMove(messages, folder) ? folder : null;
+    }
 
     private static string IconOf(FolderKind kind) => kind switch { FolderKind.Inbox => "inbox", FolderKind.Sent => "send", FolderKind.Drafts => "file", FolderKind.Trash => "trash", FolderKind.Junk => "spam", FolderKind.Archive => "archive", _ => "folder" };
 
@@ -313,6 +348,8 @@ internal sealed class MainWindow : MatWindow
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
+        // In a message the same keys mean its text: only the window itself takes them, never the browser.
+        if (!e.Handled && e.Key == Key.A && e.KeyModifiers == (OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control) && _page is MailPage mail && FocusManager?.GetFocusedElement() is not TextBox) { mail.ChooseAll(); e.Handled = true; }
         if (!e.Handled) e.Handled = !(FocusManager?.GetFocusedElement() is TextBox && (e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift) && e.Key is not (Key.F1 or Key.F5)) && Press(e.Key, e.KeyModifiers);
     }
 

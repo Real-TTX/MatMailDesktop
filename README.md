@@ -16,7 +16,8 @@ With **MatCloud** your accounts (never their passwords), signatures, templates a
 
 - One inbox over all accounts, or each on its own; starred, drafts, sent, saved searches.
 - Conversations with answer, forward, archive, move, star, spam and delete, and a way back.
-- Search over everything, also offline: `from:anna subject:invoice has:attachment is:unread after:2026-01-01`.
+- Search over everything, also offline, with a panel for sender, subject, attachment, size and period, or typed: `from:anna filename:pdf larger:5M is:unread after:2026-01-01`.
+- Choose several conversations with their check boxes and archive, move, star or delete them at once, or drag them to a folder.
 - Writing with formatting, pictures, attachments, signatures and templates; send later; a few seconds to take a letter back.
 - What you do without a connection happens later. A letter goes out once, also when the line breaks or the computer restarts in between.
 - Messages cannot run scripts, pictures from the internet load only when you say so, and links open in your browser.

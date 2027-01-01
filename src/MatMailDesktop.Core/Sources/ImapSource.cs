@@ -95,11 +95,16 @@ public sealed class ImapSource(MailStore store, MailAccount account, ImapSecret 
             await between();
             foreach (var folder in Store.Folders(Account.Id).Where(folder => folder.CanSelect).OrderBy(folder => folder.Kind switch { FolderKind.Inbox => 0, FolderKind.Drafts or FolderKind.Sent => 1, FolderKind.Junk or FolderKind.Trash => 3, _ => 2 }))
             {
-                try { await PullAsync(client, folder, between, cancellationToken); }
+                try
+                {
+                    await PullAsync(client, folder, between, cancellationToken);
+                    if (!KnowsNames) await FetchNamesAsync(client, folder, cancellationToken);
+                }
                 // One folder that is broken or not for us does not keep the others from coming.
                 catch (Exception exception) when (exception is ImapCommandException or FolderNotFoundException) { }
                 await between();
             }
+            if (!KnowsNames) Store.SetMeta(NamesKey, "1");
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested) { throw ImapLink.Translate(exception); }
     }
@@ -251,8 +256,24 @@ public sealed class ImapSource(MailStore store, MailAccount account, ImapSecret 
             Remote = NameOf(validity, line.UniqueId.Id, here.Remote), MessageId = line.Envelope?.MessageId ?? "", References = references, Subject = line.Envelope?.Subject ?? "", FromName = from?.Name ?? "", FromAddress = from?.Address ?? "",
             To = MimeText.Names((line.Envelope?.To.Mailboxes ?? []).Concat(line.Envelope?.Cc.Mailboxes ?? [])), Preview = (line.PreviewText ?? "").Trim(), Date = line.InternalDate ?? line.Envelope?.Date ?? DateTimeOffset.UnixEpoch, Size = line.Size ?? 0,
             IsRead = Has(line, MessageFlags.Seen), IsStarred = Has(line, MessageFlags.Flagged), IsAnswered = Has(line, MessageFlags.Answered), IsForwarded = IsForwarded(line), IsDraft = Has(line, MessageFlags.Draft) || here.Kind == FolderKind.Drafts,
-            HasAttachments = line.Attachments.Any()
+            HasAttachments = line.Attachments.Any(), AttachmentNames = NamesOf(line)
         };
+    }
+
+    private static List<string> NamesOf(IMessageSummary line) => [.. line.Attachments.Select(part => part.FileName is { Length: > 0 } name ? name : part is BodyPartMessage { Envelope.Subject: { Length: > 0 } subject } ? subject + ".eml" : "").Where(name => name.Length > 0)];
+
+    /// <summary>Mail from before MatMail knew the names of attachments: only their lines are asked for, once.</summary>
+    private async Task FetchNamesAsync(ImapClient client, Folder here, CancellationToken cancellationToken)
+    {
+        var missing = Store.Nameless(here.Id);
+        if (missing.Count == 0) return;
+        var there = await OpenAsync(client, here.Remote, FolderAccess.ReadOnly, cancellationToken);
+        foreach (var some in missing.Select(one => (one.Id, Name: Split(one.Remote))).Where(one => one.Name.Validity == there.UidValidity).Chunk(Piece))
+        {
+            var ids = some.ToDictionary(one => one.Name.Uid, one => one.Id);
+            var lines = await there.FetchAsync([.. ids.Keys.Order().Select(uid => new UniqueId(there.UidValidity, uid))], MessageSummaryItems.UniqueId | MessageSummaryItems.BodyStructure, cancellationToken);
+            Store.PutNames(lines.Where(line => ids.ContainsKey(line.UniqueId.Id)).Select(line => (ids[line.UniqueId.Id], (IEnumerable<string>)NamesOf(line))));
+        }
     }
 
     public override async Task WaitAsync(CancellationToken cancellationToken)

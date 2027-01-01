@@ -3,6 +3,7 @@ using Avalonia.Media;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Selection;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -13,6 +14,7 @@ using MatDesktop;
 using MatMailDesktop.Core.Business;
 using MatMailDesktop.Core.Models;
 using MatMailDesktop.Core.Sources;
+using MatMailDesktop.Core.Store;
 using MatMailDesktop.Dialogs;
 using MatMailDesktop.Pages;
 
@@ -21,7 +23,7 @@ namespace MatMailDesktop.Mail;
 /// <summary>The conversations of a place, and beside them the one that is chosen.</summary>
 internal sealed class MailPage : WindowPage
 {
-    private const int Step = 100;
+    private const int Step = 100, Most = 2000;
     private readonly TextBlock _title = Ui.Text("", "MatText.PageTitle", wraps: false), _count = Ui.Text("", "MatText.Muted", wraps: false), _said = Ui.Text("");
     private readonly ObservableCollection<Conversation> _rows = [];
     private readonly ListBox _list = new() { SelectionMode = SelectionMode.Multiple };
@@ -34,7 +36,13 @@ internal sealed class MailPage : WindowPage
     private Action? _back, _lastBack;
     private string? _wanted;
     private int _shown = Step, _round;
-    private bool _isShowing, _onlyUnread;
+    private bool _isShowing, _onlyUnread, _isChoosing;
+    private int _total;
+    private readonly WrapPanel _filters = new() { IsVisible = false };
+    private (Conversation One, Point At, bool IsPick, IPointer Pointer)? _press;
+    private MailDrag? _drag;
+    /// <summary>Where a range begins.</summary>
+    private string? _anchor;
 
     public MailPage(MainWindow window, MailPlace place) : base(window)
     {
@@ -54,7 +62,8 @@ internal sealed class MailPage : WindowPage
             Children =
             {
                 new DockPanel { Children = { more.Docked(Dock.Right), _keep.Docked(Dock.Right), new StackPanel { Children = { _title, _count } } } },
-                new Panel { HorizontalAlignment = HorizontalAlignment.Left, Children = { MatOptions.Segments(T("Anzeigen", "Show"), _all, _unread) } }
+                new Panel { HorizontalAlignment = HorizontalAlignment.Left, Children = { MatOptions.Segments(T("Anzeigen", "Show"), _all, _unread) } },
+                _filters
             }
         };
 
@@ -64,9 +73,13 @@ internal sealed class MailPage : WindowPage
         _list.ItemsSource = _rows;
         // A reader of the screen reads the name of the row, not what the program calls it.
         _list.ContainerPrepared += (_, e) => { if (e.Container.DataContext is Conversation one) Avalonia.Automation.AutomationProperties.SetName(e.Container, ConversationRow.NameOf(one, Place.Kind)); };
-        _list.ItemTemplate = new FuncDataTemplate<Conversation>((one, _) => one is null ? null : ConversationRow.Draw(one, Place.Kind, IsMixed ? Core.Account(one.Account)?.Title : null), supportsRecycling: false);
-        _list.SelectionChanged += (_, _) => { if (!_isShowing) ShowChosen(); };
-        _list.DoubleTapped += (_, _) => _ = ContinueAsync();
+        _list.ItemTemplate = new FuncDataTemplate<Conversation>((one, _) => one is null ? null : ConversationRow.Draw(this, one, Place.Kind, IsMixed ? Core.Account(one.Account)?.Title : null), supportsRecycling: false);
+        _list.SelectionChanged += (_, _) => { if (!_isShowing) { IsChoosing = Chosen.Count > 1; ShowChosen(); } };
+        _list.DoubleTapped += (_, e) => { if (!IsPick(e.Source)) _ = ContinueAsync(); };
+        _list.AddHandler(PointerPressedEvent, OnPressed, RoutingStrategies.Tunnel);
+        _list.AddHandler(PointerMovedEvent, OnMoved, RoutingStrategies.Tunnel);
+        _list.AddHandler(PointerReleasedEvent, OnReleased, RoutingStrategies.Tunnel);
+        _list.PointerCaptureLost += (_, _) => EndDrag();
         _list.AddHandler(ContextRequestedEvent, OnMenu, RoutingStrategies.Bubble, handledEventsToo: true);
         _list.AddHandler(ScrollViewer.ScrollChangedEvent, OnScroll);
 
@@ -113,7 +126,10 @@ internal sealed class MailPage : WindowPage
         _isShowing = true;
         _list.SelectedItems?.Clear();
         _isShowing = false;
+        (IsChoosing, _anchor) = (false, null);
+        EndDrag();
         _reader.Show(null, place.Kind);
+        DrawFilters();
         _keep.IsVisible = place.Key == MainWindow.Search;
         Refresh();
     }
@@ -135,6 +151,7 @@ internal sealed class MailPage : WindowPage
         {
             var (rows, sum) = await Task.Run(() => (Core.Store.Conversations(view, 0, count), Core.Store.Count(view)), Left);
             if (round != _round || Left.IsCancellationRequested) return;
+            _total = sum.Conversations;
             Put(rows);
             _count.Text = Words.Count(sum.Conversations, T("1 Unterhaltung", "1 conversation"), T("{0:N0} Unterhaltungen", "{0:N0} conversations")) + (sum.Unread > 0 && !_onlyUnread ? " · " + F("{0:N0} ungelesen", "{0:N0} unread", sum.Unread) : "");
             _empty.Content = rows.Count > 0 ? null : Empty();
@@ -151,7 +168,7 @@ internal sealed class MailPage : WindowPage
     /// <summary>Changes only the lines that are different: the place in the list and what is chosen stay.</summary>
     private void Put(IReadOnlyList<Conversation> rows)
     {
-        List<string> chosen = [.. Chosen.Select(one => one.Key)];
+        var chosen = Chosen.Select(one => one.Key).ToHashSet(StringComparer.Ordinal);
         _isShowing = true;
         for (var i = 0; i < rows.Count; i++)
         {
@@ -165,14 +182,15 @@ internal sealed class MailPage : WindowPage
             _rows.Insert(i, rows[i]);
         }
         while (_rows.Count > rows.Count) _rows.RemoveAt(_rows.Count - 1);
-        if (_wanted is not null && _rows.Any(one => one.Key == _wanted)) (chosen, _wanted) = ([_wanted], null);
+        if (_wanted is not null && _rows.Any(one => one.Key == _wanted)) (chosen, _wanted, IsChoosing) = ([_wanted], null, false);
         var now = _rows.Where(one => chosen.Contains(one.Key)).ToList();
-        if (!now.SequenceEqual(Chosen))
+        if (_list.SelectedItems!.Count != now.Count || !chosen.SetEquals(Chosen.Select(one => one.Key)))
         {
             _list.SelectedItems!.Clear();
             foreach (var one in now) _list.SelectedItems.Add(one);
         }
         _isShowing = false;
+        IsChoosing = now.Count > (IsChoosing ? 0 : 1);
         ShowChosen(isRefresh: true);
     }
 
@@ -185,22 +203,83 @@ internal sealed class MailPage : WindowPage
     {
         if (_rows.FirstOrDefault(one => one.Key == key) is { } known)
         {
-            _list.SelectedItem = known;
+            ChooseOnly(known);
             _list.ScrollIntoView(known);
         }
         else _wanted = key;
     }
 
+    /// <summary>Somebody is putting conversations together: none of them is opened meanwhile. Opening one with a click ends it.</summary>
+    public bool IsChoosing
+    {
+        get => _isChoosing;
+        private set
+        {
+            if (_isChoosing == value) return;
+            _isChoosing = value;
+            ChoosingChanged?.Invoke();
+        }
+    }
+
+    internal event Action? ChoosingChanged;
+
+    /// <summary>Changes what is chosen in one step.</summary>
+    private void Choose(Action<ISelectionModel> change, bool isChoosing)
+    {
+        _isShowing = true;
+        using (_list.Selection.BatchUpdate()) change(_list.Selection);
+        _isShowing = false;
+        IsChoosing = isChoosing && _list.Selection.Count > 0;
+        ShowChosen();
+    }
+
+    private void ChooseOnly(Conversation one)
+    {
+        var at = _rows.IndexOf(one);
+        if (at < 0) return;
+        _anchor = one.Key;
+        Choose(selection => { selection.Clear(); selection.Select(at); }, isChoosing: false);
+    }
+
+    /// <summary>The check box of a row: in or out, the others stay. What was only open is not one of them.</summary>
+    internal void Pick(string key, bool isRange = false)
+    {
+        int At(string? wanted) => wanted is null ? -1 : _rows.ToList().FindIndex(row => row.Key == wanted);
+        var (at, from) = (At(key), isRange ? At(_anchor) : -1);
+        if (at < 0) return;
+        Choose(selection =>
+        {
+            if (!IsChoosing) selection.Clear();
+            if (from >= 0) selection.SelectRange(Math.Min(from, at), Math.Max(from, at));
+            else if (IsChoosing && selection.IsSelected(at)) selection.Deselect(at);
+            else selection.Select(at);
+        }, isChoosing: true);
+        _anchor = key;
+    }
+
+    public void ChooseAll() => Choose(selection => selection.SelectAll(), isChoosing: true);
+    public void ChooseNone() => Choose(selection => selection.Clear(), isChoosing: false);
+
+    /// <summary>How many there are, when everything in the list is chosen and the list shows only the first ones; else 0.</summary>
+    internal int More => _rows.Count < _total && _total <= Most && _list.Selection.Count == _rows.Count ? _total : 0;
+
+    internal async Task ChooseMoreAsync()
+    {
+        _shown = Most;
+        await (Shown = RefreshAsync());
+        ChooseAll();
+    }
+
     private void ShowChosen(bool isRefresh = false)
     {
         var chosen = Chosen;
-        if (chosen.Count == 1) _reader.Show(chosen[0], Place.Kind, isRefresh);
+        if (chosen.Count == 1 && !IsChoosing) _reader.Show(chosen[0], Place.Kind, isRefresh);
         else _reader.ShowMany(chosen.Count);
     }
 
     public void TakeFocus()
     {
-        if (_list.SelectedItem is null && _rows.Count > 0) _list.SelectedIndex = 0;
+        if (_list.SelectedItem is null && _rows.Count > 0) ChooseOnly(_rows[0]);
         if (_list.SelectedItem is { } item && _list.ContainerFromItem(item) is { } row) row.Focus(NavigationMethod.Directional);
         else _list.Focus();
     }
@@ -215,9 +294,9 @@ internal sealed class MailPage : WindowPage
     // ------------------------------------------------------------------------------------------------ what one can do
 
     /// <summary>The messages of the chosen conversations that lie in this place; an answer in "Sent" stays there when its conversation is archived.</summary>
-    internal IReadOnlyList<Message> Targets()
+    internal IReadOnlyList<Message> Targets(IReadOnlyList<Conversation>? of = null)
     {
-        var all = Chosen.SelectMany(one => Core.Store.Thread(one.Account, one.Thread, Place.Kind)).ToList();
+        var all = (of ?? Chosen).SelectMany(one => Core.Store.Thread(one.Account, one.Thread, Place.Kind)).ToList();
         var here = Place.View.Folders.Count > 0 ? all.Where(message => Place.View.Folders.Contains(message.Folder)).ToList() : Place.View.Kinds.Count > 0 ? all.Where(message => Place.View.Kinds.Contains(message.FolderKind)).ToList()
             : all.Where(message => message.FolderKind is not (FolderKind.Sent or FolderKind.Drafts)).ToList();
         return here.Count > 0 ? here : all;
@@ -235,7 +314,7 @@ internal sealed class MailPage : WindowPage
             Say(T("Das geht hier nicht.", "That does not work here."), isProblem: true);
             return;
         }
-        if (chosen.Count == 1) _wanted = next?.Key;
+        if (chosen.Count == 1 && !IsChoosing) _wanted = next?.Key;
         Say(Words.Count(chosen.Count, one, many), _lastBack = back, TimeSpan.FromSeconds(10));
         Refresh();
     }
@@ -277,7 +356,11 @@ internal sealed class MailPage : WindowPage
     public async void Move()
     {
         var targets = Targets();
-        if (targets.Count == 0 || await MoveDialog.AskAsync(Window, Core, targets) is not { } choice) return;
+        if (targets.Count > 0 && await MoveDialog.AskAsync(Window, Core, targets) is { } choice) await MoveAsync(targets, choice);
+    }
+
+    private async Task MoveAsync(IReadOnlyList<Message> targets, MoveChoice choice)
+    {
         try
         {
             var back = await Core.MoveAsync(targets, choice.Folder, choice.KeepsOriginal, Left);
@@ -328,6 +411,96 @@ internal sealed class MailPage : WindowPage
     {
         _noteEnds.Stop();
         (_note.IsVisible, _back) = (false, null);
+    }
+
+    // ------------------------------------------------------------------------------------------------ the filters of a search
+
+    private void DrawFilters()
+    {
+        _filters.Children.Clear();
+        if (Place.Key == MainWindow.Search)
+            foreach (var (text, rest) in SearchWords.Parts(Core, SearchFilter.Parse(Place.View.Query, SearchWords.Folders(Core))))
+            {
+                var words = Ui.Text(text, wraps: false);
+                (words.MaxWidth, words.VerticalAlignment) = (200, VerticalAlignment.Center);
+                var chip = new Button { Height = 28, MinHeight = 0, Padding = new Thickness(10, 0), Margin = new Thickness(0, 0, 6, 6), CornerRadius = new CornerRadius(14), Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { words, new MatIcon { Icon = "x", Size = 12 } } } }
+                    .Named(F("Filter entfernen: {0}", "Remove the filter: {0}", text));
+                chip.Use(FontSizeProperty, "Mat.FontSizeSm");
+                ToolTip.SetTip(chip, T("Filter entfernen", "Remove the filter"));
+                chip.Click += (_, _) => Window.Find(rest.Compose());
+                _filters.Children.Add(chip);
+            }
+        _filters.IsVisible = _filters.Children.Count > 0;
+    }
+
+    // ------------------------------------------------------------------------------------------------ the mouse
+
+    private static bool IsPick(object? source) => (source as Visual)?.FindAncestorOfType<PickArea>(includeSelf: true) is not null;
+
+    /// <summary>A click counts when the button goes up again: until then it may become a drag, and a drag opens nothing and keeps what is chosen. With a key held down the list decides, as ever.</summary>
+    private void OnPressed(object? sender, PointerPressedEventArgs e)
+    {
+        _press = null;
+        if ((e.Source as Visual)?.FindAncestorOfType<ListBoxItem>(includeSelf: true) is not { DataContext: Conversation one } || !e.GetCurrentPoint(_list).Properties.IsLeftButtonPressed) return;
+        var (isPick, isMouse) = (IsPick(e.Source), e.Pointer.Type == PointerType.Mouse);
+        if (!isPick && (!isMouse || e.KeyModifiers != KeyModifiers.None)) return;
+        _press = (one, e.GetPosition(Window), isPick, e.Pointer);
+        // A finger may want to scroll.
+        if (isMouse) e.Pointer.Capture(_list);
+        e.Handled = true;
+    }
+
+    private void OnMoved(object? sender, PointerEventArgs e)
+    {
+        if (_press is not { } press || press.Pointer != e.Pointer) return;
+        var at = e.GetPosition(Window);
+        if (_drag is null)
+        {
+            if (Distance(at, press.At) < 6) return;
+            if (e.Pointer.Type != PointerType.Mouse) { _press = null; return; }
+            IReadOnlyList<Conversation> some = Chosen.Any(one => one.Key == press.One.Key) ? Chosen : [press.One];
+            var targets = Targets(some);
+            if (targets.Count == 0) { _press = null; return; }
+            _drag = new MailDrag(Window, targets, some.Count > 1 ? T("Unterhaltungen", "Conversations") : press.One.Newest.Subject is { Length: > 0 } subject ? subject : T("(kein Betreff)", "(no subject)"), some.Count);
+        }
+        _drag.Move(at, e.KeyModifiers);
+        _list.Cursor = _drag.Target is not null ? new Cursor(_drag.KeepsOriginal ? StandardCursorType.DragCopy : StandardCursorType.DragMove) : Cursor.Default;
+        e.Handled = true;
+    }
+
+    private void OnReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (_press is not { } press || press.Pointer != e.Pointer) return;
+        e.Handled = true;
+        var at = e.GetPosition(Window);
+        if (_drag is { } drag)
+        {
+            drag.Move(at, e.KeyModifiers);
+            var (target, keeps, messages) = (drag.Target, drag.KeepsOriginal, drag.Messages);
+            EndDrag();
+            e.Pointer.Capture(null);
+            if (target is not null) _ = MoveAsync(messages, new MoveChoice(target, keeps));
+            return;
+        }
+        _press = null;
+        e.Pointer.Capture(null);
+        if (Distance(at, press.At) > 8) return;
+        if (press.IsPick) { Pick(press.One.Key, e.KeyModifiers.HasFlag(KeyModifiers.Shift)); return; }
+        // The line may have been drawn anew since.
+        if (_rows.FirstOrDefault(row => row.Key == press.One.Key) is not { } one) return;
+        ChooseOnly(one);
+        _list.ContainerFromItem(one)?.Focus(NavigationMethod.Pointer);
+    }
+
+    private static double Distance(Point a, Point b) => Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y));
+
+    private void EndDrag()
+    {
+        _press = null;
+        if (_drag is not { } drag) return;
+        _drag = null;
+        drag.Dispose();
+        _list.Cursor = Cursor.Default;
     }
 
     // ------------------------------------------------------------------------------------------------ menus and keys
@@ -427,6 +600,8 @@ internal sealed class MailPage : WindowPage
         if (held != KeyModifiers.None) return false;
         switch (key)
         {
+            case Key.Escape when _drag is not null: EndDrag(); return true;
+            case Key.Escape when IsChoosing: ChooseNone(); return true;
             case Key.Delete or Key.Back: Delete(); return true;
             case Key.E: Archive(); return true;
             case Key.S: ToggleStar(); return true;
@@ -445,7 +620,7 @@ internal sealed class MailPage : WindowPage
     private void GoOn(int by)
     {
         if (_rows.Count == 0) return;
-        _list.SelectedIndex = Math.Clamp((_list.SelectedItem is null ? by > 0 ? -1 : _rows.Count : _list.SelectedIndex) + by, 0, _rows.Count - 1);
+        ChooseOnly(_rows[Math.Clamp((_list.SelectedItem is null ? by > 0 ? -1 : _rows.Count : _list.SelectedIndex) + by, 0, _rows.Count - 1)]);
         _list.ScrollIntoView(_list.SelectedIndex);
         TakeFocus();
     }
@@ -453,6 +628,7 @@ internal sealed class MailPage : WindowPage
     public override void Leave()
     {
         base.Leave();
+        EndDrag();
         _noteEnds.Stop();
         _reader.Dispose();
     }

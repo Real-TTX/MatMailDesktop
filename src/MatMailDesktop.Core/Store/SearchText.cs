@@ -76,14 +76,15 @@ internal sealed partial class SearchText
         {
             case "word":
                 // The index knows groups of three letters; what is shorter is looked for in the lines of the list.
-                if (term.Text.EnumerateRunes().Count() >= 3) return $"m.id IN (SELECT rowid FROM words WHERE words MATCH {values.Add("\"" + term.Text.Replace("\"", "\"\"") + "\"")})";
+                if (term.Text.EnumerateRunes().Count() >= 3) return $"(m.id IN (SELECT rowid FROM words WHERE words MATCH {values.Add("\"" + term.Text.Replace("\"", "\"\"") + "\"")}) OR {HasFile(values.Add(term.Text))})";
                 var short_ = values.Add(term.Text);
-                return $"(has(m.subject, {short_}) OR has(m.fromName, {short_}) OR has(m.fromAddress, {short_}) OR has(m.recipients, {short_}) OR has(m.preview, {short_}))";
+                return $"(has(m.subject, {short_}) OR has(m.fromName, {short_}) OR has(m.fromAddress, {short_}) OR has(m.recipients, {short_}) OR has(m.preview, {short_}) OR {HasFile(short_)})";
             case "from":
                 var from = values.Add(term.Text);
                 return $"(has(m.fromName, {from}) OR has(m.fromAddress, {from}))";
             case "to": return $"has(m.recipients, {values.Add(term.Text)})";
             case "subject": return $"has(m.subject, {values.Add(term.Text)})";
+            case "filename": return HasFile(values.Add(term.Text));
             case "attachment": return "m.hasAttachments = 1";
             case "unread": return "m.isRead = 0";
             case "read": return "m.isRead = 1";
@@ -101,6 +102,8 @@ internal sealed partial class SearchText
             default: return "1";
         }
     }
+
+    private static string HasFile(string value) => $"(m.attachmentNames <> '' AND has(m.attachmentNames, {value}))";
 
     /// <summary>The folders that <c>in:</c> knows by name in both languages; null = everywhere.</summary>
     private static readonly Dictionary<string, FolderKind?> Places = new(StringComparer.OrdinalIgnoreCase)
@@ -245,8 +248,8 @@ internal sealed partial class SearchText
             if (value.Length == 0 || !Operators.TryGetValue(key, out var name)) return null;
             switch (name)
             {
-                case "from" or "to" or "subject": return new Term(name, value);
-                case "has": return value.ToLowerInvariant() is "attachment" or "attachments" or "attach" or "anhang" or "anhänge" or "anhaenge" ? new Term("attachment", "attachment") : null;
+                case "from" or "to" or "subject" or "filename": return new Term(name, value);
+                case "has": return IsAttachment(value) ? new Term("attachment", "attachment") : null;
                 case "is":
                     var state = value.ToLowerInvariant() switch
                     {
@@ -265,15 +268,17 @@ internal sealed partial class SearchText
         }
     }
 
-    private static readonly Dictionary<string, string> Operators = new(StringComparer.OrdinalIgnoreCase)
+    internal static bool IsAttachment(string value) => value.ToLowerInvariant() is "attachment" or "attachments" or "attach" or "anhang" or "anhänge" or "anhaenge";
+
+    internal static readonly Dictionary<string, string> Operators = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["from"] = "from", ["von"] = "from", ["to"] = "to", ["an"] = "to", ["subject"] = "subject", ["betreff"] = "subject", ["has"] = "has", ["hat"] = "has", ["is"] = "is", ["ist"] = "is",
+        ["from"] = "from", ["von"] = "from", ["to"] = "to", ["an"] = "to", ["subject"] = "subject", ["betreff"] = "subject", ["filename"] = "filename", ["datei"] = "filename", ["dateiname"] = "filename", ["anhang"] = "filename", ["has"] = "has", ["hat"] = "has", ["is"] = "is", ["ist"] = "is",
         ["in"] = "in", ["ordner"] = "in", ["before"] = "before", ["vor"] = "before", ["after"] = "after", ["nach"] = "after",
         ["older_than"] = "older_than", ["älter_als"] = "older_than", ["aelter_als"] = "older_than", ["newer_than"] = "newer_than", ["neuer_als"] = "newer_than",
         ["larger"] = "larger", ["größer"] = "larger", ["groesser"] = "larger", ["grösser"] = "larger", ["smaller"] = "smaller", ["kleiner"] = "smaller"
     };
 
-    private static bool TryDate(string value, out DateTimeOffset date) =>
+    internal static bool TryDate(string value, out DateTimeOffset date) =>
         DateTimeOffset.TryParseExact(value, ["yyyy-MM-dd", "yyyy/MM/dd", "dd.MM.yyyy"], CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out date);
 
     /// <summary>"7d", "2w", "3m", "1y"; a bare number is days.</summary>
@@ -289,7 +294,7 @@ internal sealed partial class SearchText
     }
 
     /// <summary>"500k", "5M", "1.5G", "2000000"; units are 1024 based.</summary>
-    private static bool TryBytes(string value, out long bytes)
+    internal static bool TryBytes(string value, out long bytes)
     {
         bytes = 0;
         var match = Bytes().Match(value);

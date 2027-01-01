@@ -11,7 +11,7 @@ namespace MatMailDesktop.Core.Store;
 /// </summary>
 public sealed partial class MailStore : IDisposable
 {
-    private const int Schema = 1;
+    private const int Schema = 2;
     private readonly AppPaths _paths;
     private readonly string _connection;
     private readonly TimeProvider _time;
@@ -52,7 +52,10 @@ public sealed partial class MailStore : IDisposable
         Execute(_writer, "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;");
         var version = Convert.ToInt32(Scalar(_writer, "PRAGMA user_version"), CultureInfo.InvariantCulture);
         if (version > Schema) throw new InvalidOperationException(T("Diese Daten gehören zu einer neueren Version von MatMail.", "These data belong to a newer version of MatMail."));
-        if (version == Schema) return;
+        if (version == 1)
+            // Since 2 a message knows the names of its attachments; the sources bring those of old ones (MailSource.KnowsNames).
+            Execute(_writer, "BEGIN; ALTER TABLE message ADD COLUMN attachmentNames TEXT NOT NULL DEFAULT ''; PRAGMA user_version = 2; COMMIT;");
+        if (version >= 1) return;
         Execute(_writer, """
             CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
             CREATE TABLE record (collection TEXT NOT NULL, key TEXT NOT NULL, data TEXT NOT NULL, updated INTEGER NOT NULL, isDirty INTEGER NOT NULL, isDeleted INTEGER NOT NULL, PRIMARY KEY (collection, key)) WITHOUT ROWID;
@@ -60,7 +63,7 @@ public sealed partial class MailStore : IDisposable
                 kind INTEGER NOT NULL, depth INTEGER NOT NULL, sort INTEGER NOT NULL, cursor TEXT NOT NULL DEFAULT '', canEdit INTEGER NOT NULL, canSelect INTEGER NOT NULL, UNIQUE (account, remote));
             CREATE TABLE message (id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL, folder INTEGER NOT NULL REFERENCES folder(id) ON DELETE CASCADE, remote TEXT NOT NULL, messageId TEXT NOT NULL, thread TEXT NOT NULL,
                 subject TEXT NOT NULL, fromName TEXT NOT NULL, fromAddress TEXT NOT NULL, recipients TEXT NOT NULL, preview TEXT NOT NULL, date INTEGER NOT NULL, size INTEGER NOT NULL,
-                isRead INTEGER NOT NULL, isStarred INTEGER NOT NULL, isAnswered INTEGER NOT NULL, isForwarded INTEGER NOT NULL, isDraft INTEGER NOT NULL, hasAttachments INTEGER NOT NULL, isKept INTEGER NOT NULL DEFAULT 0,
+                isRead INTEGER NOT NULL, isStarred INTEGER NOT NULL, isAnswered INTEGER NOT NULL, isForwarded INTEGER NOT NULL, isDraft INTEGER NOT NULL, hasAttachments INTEGER NOT NULL, isKept INTEGER NOT NULL DEFAULT 0, attachmentNames TEXT NOT NULL DEFAULT '',
                 UNIQUE (account, remote));
             CREATE INDEX message_folder ON message (folder, date);
             CREATE INDEX message_unread ON message (folder, isRead);
@@ -73,7 +76,7 @@ public sealed partial class MailStore : IDisposable
             CREATE INDEX touched_message ON touched (message);
             CREATE TABLE letter (id TEXT PRIMARY KEY, account TEXT NOT NULL, state INTEGER NOT NULL, updated INTEGER NOT NULL, data TEXT NOT NULL) WITHOUT ROWID;
             CREATE TABLE contact (address TEXT PRIMARY KEY, name TEXT NOT NULL, written INTEGER NOT NULL, seen INTEGER NOT NULL) WITHOUT ROWID;
-            PRAGMA user_version = 1;
+            PRAGMA user_version = 2;
             """);
     }
 
@@ -202,6 +205,13 @@ public sealed partial class MailStore : IDisposable
     public void Recheck(string account, params string[] remotes) => Write(connection =>
     {
         foreach (var remote in remotes) Execute(connection, "UPDATE folder SET cursor = '' WHERE account = $a AND remote = $r", ("$a", account), ("$r", remote));
+    });
+
+    /// <summary>The next round asks for everything of an account again and writes down that it did; what is here stays, with its texts.</summary>
+    public void RecheckOnce(string account, string key) => Write(connection =>
+    {
+        Execute(connection, "UPDATE folder SET cursor = '' WHERE account = $a", ("$a", account));
+        Execute(connection, "INSERT OR REPLACE INTO meta (key, value) VALUES ($k, '1')", ("$k", key));
     });
 
     /// <summary>Everything of an account that came from its source, and what waited for it.</summary>

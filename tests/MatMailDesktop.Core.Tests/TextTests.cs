@@ -97,6 +97,13 @@ public sealed class TextTests : IAsyncLifetime
     [InlineData("ist:ungelesen", 1)]
     [InlineData("hat:anhang", 1)]
     [InlineData("\"grosses haus\"", 0)]
+    [InlineData("filename:pdf", 1)]
+    [InlineData("datei:\"angebot 2026\"", 1)]
+    [InlineData("dateiname:(xlsx ODER pdf)", 1)]
+    [InlineData("anhang:ics", 0)]
+    [InlineData("-filename:pdf", 1)]
+    [InlineData("angebot", 1)]
+    [InlineData("20", 1)]
     public async Task Search_finds_what_the_language_says(string text, int count)
     {
         await using var other = new TestPlace();
@@ -104,7 +111,7 @@ public sealed class TextTests : IAsyncLifetime
         app.Store.SetFolders("a", [new FolderNews("1", "Inbox", "Inbox", FolderKind.Inbox)]);
         app.Store.Put(app.Store.Folders("a")[0].Id,
         [
-            new MessageNews { Remote = "1", Subject = "Haus und Rechnung", FromName = "Ben", FromAddress = "ben@example.test", Date = DateTimeOffset.Now, IsRead = true, HasAttachments = true },
+            new MessageNews { Remote = "1", Subject = "Haus und Rechnung", FromName = "Ben", FromAddress = "ben@example.test", Date = DateTimeOffset.Now, IsRead = true, HasAttachments = true, AttachmentNames = ["Angebot 2026.PDF", "foto.png"] },
             new MessageNews { Remote = "2", Subject = "Garten", FromName = "Ben", FromAddress = "ben@example.test", Date = DateTimeOffset.Now }
         ]);
         Assert.Equal(count, app.Store.Messages(new MailView { Query = text }).Count);

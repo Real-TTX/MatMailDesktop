@@ -328,6 +328,243 @@ public sealed class WindowTests
         Assert.Equal(3, ComposeWindow.LaterTimes(new DateTime(2026, 12, 29, 10, 0, 0)).Count);
     });
 
+    private static Point At(MainWindow window, Visual control, double x = .5, double y = .5) => control.TranslatePoint(new Point(control.Bounds.Width * x, control.Bounds.Height * y), window)!.Value;
+
+    private static ListBoxItem Row(MainWindow window, string subject) => window.GetVisualDescendants().OfType<ListBoxItem>().First(item => item.DataContext is Conversation one && one.Newest.Subject == subject);
+
+    private static void Click(MainWindow window, Point at, RawInputModifiers held = RawInputModifiers.None)
+    {
+        window.MouseMove(at, held);
+        window.MouseDown(at, MouseButton.Left, held);
+        window.MouseUp(at, MouseButton.Left, held);
+    }
+
+    private static List<string> Ticked(MainWindow window) => [.. window.GetVisualDescendants().OfType<PickArea>().Where(area => area.Box is { IsVisible: true, IsChecked: true }).Select(area => ((Conversation)area.FindAncestorOfType<ListBoxItem>()!.DataContext!).Newest.Subject).Order(StringComparer.Ordinal)];
+
+    [Theory]
+    [InlineData("de"), InlineData("en")]
+    public Task The_filters_of_a_search_are_a_panel_and_chips(string language) => Run(language, async (place, app, window) =>
+    {
+        await Says(window, "Angebot Relaunch", "Winterfest am 9. Januar");
+        window.SearchBox.Text = "datei:pdf von:cleo größer:0,1M angebot";
+        await Until(() => window.Where == MainWindow.Search && window.Current is MailPage { Rows.Count: 1 });
+        await Says(window, language == "de" ? "Anhang: pdf" : "Attachment: pdf", language == "de" ? "Von: cleo" : "From: cleo");
+        await Shot(window, "16-filters");
+
+        var dialog = new Dialogs.FilterDialog(app, Core.Store.SearchFilter.Parse(window.SearchBox.Text));
+        dialog.Show();
+        await Shot(dialog, "17-filter-dialog");
+        var boxes = dialog.GetVisualDescendants().OfType<TextBox>().Where(box => box is { Text.Length: > 0, IsReadOnly: false } && box.FindAncestorOfType<ComboBox>() is null).Select(box => box.Text).ToList();
+        // The number as the region of the computer writes it.
+        Assert.Equal(["cleo", "pdf", "angebot", "0,1"], boxes.Select(text => text!.Replace('.', ',')));
+        dialog.GetVisualDescendants().OfType<TextBox>().First(box => box.Text is "0,1" or "0.1").Text = "viel";
+        await PressAsync(dialog, language == "de" ? "Suchen" : "Search");
+        await Says(dialog, language == "de" ? "Gib eine Zahl ein" : "Enter a number");
+        await Shot(dialog, "18-filter-problem");
+        dialog.Close();
+
+        // A chip goes alone; the rest is still looked for, and stands in the box.
+        await PressAsync(window, language == "de" ? "Filter entfernen: Von: cleo" : "Remove the filter: From: cleo");
+        Assert.Equal("filename:pdf angebot larger:0.1M", window.SearchBox.Text);
+        window.Find("filename:pdf");
+        await Until(() => window.Current is MailPage { Rows.Count: 2 });
+        // The button in the search box opens the panel with what stands there.
+        await PressAsync(window, language == "de" ? "Suche filtern" : "Filter the search");
+        await Until(() => window.OwnedWindows.Count == 1);
+        var opened = window.OwnedWindows[0];
+        Assert.Contains(opened.GetVisualDescendants().OfType<TextBox>(), box => box.Text == "pdf");
+        opened.GetVisualDescendants().OfType<TextBox>().First(box => string.IsNullOrEmpty(box.Text)).Text = "stadtwerke";
+        await PressAsync(opened, language == "de" ? "Suchen" : "Search");
+        await Until(() => window.SearchBox.Text == "from:stadtwerke filename:pdf" && window.Current is MailPage { Rows.Count: 1 });
+
+        (window.Width, window.Height) = (window.MinWidth, window.MinHeight);
+        window.Find("from:cleo subject:angebot filename:pdf has:attachment is:unread newer_than:1m");
+        await Until(() => window.Current is MailPage { Rows.Count: 1 });
+        await Shot(window, "19-filters-narrow");
+        window.Find("is:starred");
+        await PressAsync(window, language == "de" ? "Filter entfernen: Markiert" : "Remove the filter: Starred");
+        await Until(() => window.Where == MainWindow.Inbox);
+    });
+
+    [Theory]
+    [InlineData("de"), InlineData("en")]
+    public Task Several_conversations_are_chosen_with_their_boxes(string language) => Run(language, async (place, app, window) =>
+    {
+        await Says(window, "Winterfest am 9. Januar", "Unser Newsletter");
+        var page = (MailPage)window.Current!;
+        Click(window, At(window, Row(window, "Protokoll vom Montag")));
+        await Until(() => page.Chosen is [{ Newest.Subject: "Protokoll vom Montag" }] && page.Reader.Messages.Count == 1);
+        Assert.False(page.IsChoosing);
+        // The mouse over a row shows its box.
+        window.MouseMove(At(window, Row(window, "Unser Newsletter")));
+        await Shot(window, "42-hover");
+        Assert.Single(window.GetVisualDescendants().OfType<PickArea>(), area => area.Box.IsVisible);
+
+        Point Box(string subject) => At(window, Row(window, subject).GetVisualDescendants().OfType<PickArea>().Single());
+        var news = place.Server.Mails.Single(one => one.Message.Subject == "Unser Newsletter");
+        // What was only open is not taken along, and what is ticked is not opened.
+        Click(window, Box("Unser Newsletter"));
+        await Until(() => Ticked(window) is ["Unser Newsletter"]);
+        Click(window, Box("Winterfest am 9. Januar"));
+        Click(window, Box("Fotos vom Wochenende"));
+        await Until(() => Ticked(window).Count == 3);
+        await Says(window, language == "de" ? "3 Unterhaltungen gewählt" : "3 conversations chosen");
+        Assert.False(news.IsRead);
+        await Shot(window, "43-several");
+        Click(window, Box("Fotos vom Wochenende"));
+        await Until(() => Ticked(window) is ["Unser Newsletter", "Winterfest am 9. Januar"]);
+        window.Refresh();
+        await page.Shown;
+        Assert.Equal(2, page.Chosen.Count);
+
+        // A star for both, then both away and back again.
+        await PressAsync(window, language == "de" ? "Markieren" : "Star");
+        await Until(() => news.IsStarred);
+        Assert.Equal(2, page.Chosen.Count);
+        var count = page.Rows.Count;
+        // A folder of the menu has the same name in English.
+        page.Reader.GetVisualDescendants().OfType<Button>().First(button => button.IsEffectivelyVisible && Name(button) == (language == "de" ? "Archivieren" : "Archive")).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await Until(() => news.Folder == place.Server.FolderOf("Archive") && page.Rows.Count == count - 2 && !page.IsChoosing);
+        await PressAsync(window, language == "de" ? "Rückgängig" : "Undo");
+        await Until(() => news.Folder == place.Server.FolderOf("Inbox") && page.Rows.Count == count);
+
+        // All with the keys, none with Escape; a range with Shift; a click on a row opens it alone.
+        window.KeyPress(Key.A, OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control, PhysicalKey.A, null);
+        await Until(() => page.Chosen.Count == count && page.IsChoosing);
+        (window.Width, window.Height) = (window.MinWidth, window.MinHeight);
+        await Shot(window, "44-several-narrow");
+        window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        await Until(() => page.Chosen.Count == 0 && !page.IsChoosing);
+        page.Pick(page.Rows[0].Key);
+        page.Pick(page.Rows[2].Key, isRange: true);
+        Assert.Equal(3, page.Chosen.Count);
+        Click(window, At(window, Row(window, page.Rows[1].Newest.Subject)));
+        await Until(() => page.Chosen.Count == 1 && page.Chosen[0].Key == page.Rows[1].Key && !page.IsChoosing);
+        Click(window, At(window, Row(window, page.Rows[0].Newest.Subject)), OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control);
+        await Until(() => page.Chosen.Count == 2 && page.IsChoosing);
+    });
+
+    [Fact]
+    public Task Mail_is_dragged_to_a_folder() => Run("de", async (place, app, window) =>
+    {
+        place.Server.Folders.Add(new FakeServer.Place { Id = 77, Name = "Projekte", Kind = "Custom", Company = 1 });
+        app.AddArchive(Path.Combine(place.Root, "Archiv"), "Mein Archiv");
+        app.Refresh();
+        await Until(() => window.Places.Values.Any(one => one.Title == "Projekte") && app.Accounts.Any(account => account.IsArchive && app.Store.Folders(account.Id).Count > 0));
+        window.Height = 1100;
+        await Until(() => window.Nav.Entries.Count(item => item.Label.Trim() == "Projekte") > 1);
+        await Says(window, "Protokoll vom Montag");
+        var page = (MailPage)window.Current!;
+        // The first account is the company with these messages.
+        MatDesktop.MatNavItem Entry(string title) => window.Nav.Entries.First(item => item.Label.Trim() == title);
+        async Task DragAsync(Point from, Point to, RawInputModifiers held = RawInputModifiers.None, Func<Task>? before = null)
+        {
+            window.MouseMove(from);
+            window.MouseDown(from, MouseButton.Left);
+            window.MouseMove(from + new Point(-20, 4), held | RawInputModifiers.LeftMouseButton);
+            window.MouseMove(to, held | RawInputModifiers.LeftMouseButton);
+            if (before is not null) await before();
+            window.MouseUp(to, MouseButton.Left, held);
+        }
+        FakeServer.Mail Mail(string subject) => place.Server.Mails.Single(one => one.Message.Subject == subject);
+        var (minutes, news) = (Mail("Protokoll vom Montag"), Mail("Unser Newsletter"));
+
+        // One that is not chosen: it goes without being opened.
+        await DragAsync(At(window, Row(window, "Unser Newsletter")), At(window, Entry("Projekte")), before: async () =>
+        {
+            await Says(window, "Verschieben nach Projekte");
+            await Shot(window, "45-drag");
+        });
+        await Until(() => news.Folder == 77);
+        Assert.False(news.IsRead);
+        Assert.Equal("Verschoben nach Projekte", page.Said);
+        Assert.Empty(page.Chosen);
+        await PressAsync(window, "Rückgängig");
+        await Until(() => news.Folder == place.Server.FolderOf("Inbox"));
+        await Says(window, "Unser Newsletter");
+
+        // Several of one account.
+        page.Pick(page.Rows.First(row => row.Newest.Subject == "Unser Newsletter").Key);
+        page.Pick(page.Rows.First(row => row.Newest.Subject == "Protokoll vom Montag").Key);
+        await DragAsync(At(window, Row(window, "Protokoll vom Montag")), At(window, Entry("Projekte")), before: () => Shot(window, "46-drag-several"));
+        await Until(() => news.Folder == 77 && minutes.Folder == 77);
+        await PressAsync(window, "Rückgängig");
+        await Until(() => news.Folder == place.Server.FolderOf("Inbox") && minutes.Folder == place.Server.FolderOf("Inbox"));
+        await Says(window, "Protokoll vom Montag");
+
+        // Not into drafts, not where it lies, not into another account.
+        var message = page.Targets([page.Rows.First(row => row.Newest.Subject == "Protokoll vom Montag")]);
+        Assert.Null(window.FolderOf(MainWindow.Drafts, message));
+        Assert.Null(window.FolderOf(MainWindow.Starred, message));
+        Assert.Null(window.FolderOf(MainWindow.Inbox, message));
+        Assert.Null(window.FolderOf(MainWindow.Settings, message));
+        Assert.Equal(FolderKind.Sent, window.FolderOf(MainWindow.Sent, message)!.Kind);
+        foreach (var one in window.Places.Values.Where(one => one.Folder is not null))
+            Assert.Equal((one.Folder!.Account == message[0].Account && one.Kind is not (FolderKind.Drafts or FolderKind.Inbox)) || (app.Account(one.Folder.Account)!.IsArchive && one.Kind != FolderKind.Trash), window.FolderOf(one.Key, message) is not null);
+        page.ChooseNone();
+        await DragAsync(At(window, Row(window, "Protokoll vom Montag")), At(window, Entry("Entwürfe")), before: () => Says(window, "Protokoll vom Montag"));
+        Assert.Equal(place.Server.FolderOf("Inbox"), minutes.Folder);
+
+        // Escape: nothing happens.
+        await DragAsync(At(window, Row(window, "Protokoll vom Montag")), At(window, Entry("Projekte")), before: () => { window.Press(Key.Escape, KeyModifiers.None); return Task.CompletedTask; });
+        await Task.Delay(200);
+        Assert.Equal(place.Server.FolderOf("Inbox"), minutes.Folder);
+
+        // With Ctrl into an archive: a copy.
+        var archive = app.Accounts.First(account => account.IsArchive);
+        window.Nav.Find("folder:" + app.Store.Folders(archive.Id)[0].Id)!.BringIntoView();
+        await Shot(window, "47-archive");
+        await DragAsync(At(window, Row(window, "Protokoll vom Montag")), At(window, window.Nav.Find("folder:" + app.Store.Folders(archive.Id)[0].Id)!), RawInputModifiers.Control, () => Says(window, "Kopieren nach"));
+        await Until(() => app.Store.Messages(new MailView { Accounts = [archive.Id] }).Count == 1);
+        Assert.Equal(place.Server.FolderOf("Inbox"), minutes.Folder);
+    });
+
+    [Fact]
+    public Task All_of_a_long_list_are_chosen_and_the_menu_scrolls_below_a_drag() => Run("de", async (place, app, window) =>
+    {
+        for (var i = 0; i < 150; i++) place.Server.Put(TestPlace.Mail($"Nachricht {i}", at: Now.AddDays(-9).AddMinutes(-i)));
+        await Says(window, "156 Unterhaltungen");
+        var page = (MailPage)window.Current!;
+        page.ChooseAll();
+        Assert.Equal(100, page.Chosen.Count);
+        await PressAsync(window, "Alle 156 auswählen");
+        await Until(() => page.Chosen.Count == 156);
+        await Says(window, "156 Unterhaltungen gewählt");
+        await PressAsync(window, "Gelesen");
+        await Until(() => place.Server.Mails.Where(mail => mail.Message.Subject?.StartsWith("Nachricht ", StringComparison.Ordinal) == true).All(mail => mail.IsRead));
+        await PressAsync(window, "Auswahl aufheben");
+        Assert.Empty(page.Chosen);
+
+        var view = window.Nav.GetVisualDescendants().OfType<ScrollViewer>().First(one => one.IsEffectivelyVisible);
+        var before = view.Offset.Y;
+        var from = At(window, Row(window, "Protokoll vom Montag"));
+        window.MouseMove(from);
+        window.MouseDown(from, MouseButton.Left);
+        window.MouseMove(At(window, view, y: .97), RawInputModifiers.LeftMouseButton);
+        await Until(() => view.Offset.Y > before + 100);
+        page.Leave();
+        var after = view.Offset.Y;
+        await Task.Delay(150);
+        Assert.Equal(after, view.Offset.Y);
+        window.MouseUp(from, MouseButton.Left);
+    });
+
+    [Fact]
+    public Task A_double_click_goes_on_writing_once() => Run("de", async (place, app, window) =>
+    {
+        window.Go(MainWindow.Drafts);
+        await Says(window, "Entwurf Einladung");
+        var page = (MailPage)window.Current!;
+        var at = At(window, Row(window, "Entwurf Einladung"));
+        Click(window, at);
+        await Until(() => page.Reader.Last is not null);
+        Click(window, at);
+        Click(window, at);
+        await Until(() => window.Shell.Windows.Count > 0);
+        await Task.Delay(300);
+        Assert.Single(window.Shell.Windows);
+    });
+
     // ---------------------------------------------------------------------------------------- helpers
 
     /// <summary>What the reader shows.</summary>

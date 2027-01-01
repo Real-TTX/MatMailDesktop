@@ -46,6 +46,8 @@ public sealed record MessageNews
     public bool IsForwarded { get; init; }
     public bool IsDraft { get; init; }
     public bool HasAttachments { get; init; }
+    /// <summary>null: the source does not say; what is known stays.</summary>
+    public IReadOnlyList<string>? AttachmentNames { get; init; }
 }
 
 /// <summary>A message of a list.</summary>

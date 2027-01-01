@@ -41,27 +41,39 @@ public sealed partial class MailStore
             [
                 ("$a", account), ("$f", folder), ("$r", one.Remote), ("$mid", one.MessageId), ("$t", one.Thread.Length > 0 ? one.Thread : ThreadOf(connection, account, one)), ("$s", one.Subject), ("$fn", one.FromName), ("$fa", one.FromAddress),
                 ("$to", one.To), ("$p", one.Preview), ("$d", one.Date.ToUnixTimeMilliseconds()), ("$z", one.Size), ("$ir", one.IsRead), ("$is", one.IsStarred), ("$ia", one.IsAnswered), ("$if", one.IsForwarded), ("$id", one.IsDraft),
-                ("$h", one.HasAttachments), ("$i", known ?? 0)
+                ("$h", one.HasAttachments), ("$an", one.AttachmentNames is { } names ? Names(names) : null), ("$i", known ?? 0)
             ];
             if (known is null)
             {
                 Execute(connection, """
-                    INSERT INTO message (account, folder, remote, messageId, thread, subject, fromName, fromAddress, recipients, preview, date, size, isRead, isStarred, isAnswered, isForwarded, isDraft, hasAttachments)
-                    VALUES ($a, $f, $r, $mid, $t, $s, $fn, $fa, $to, $p, $d, $z, $ir, $is, $ia, $if, $id, $h)
+                    INSERT INTO message (account, folder, remote, messageId, thread, subject, fromName, fromAddress, recipients, preview, date, size, isRead, isStarred, isAnswered, isForwarded, isDraft, hasAttachments, attachmentNames)
+                    VALUES ($a, $f, $r, $mid, $t, $s, $fn, $fa, $to, $p, $d, $z, $ir, $is, $ia, $if, $id, $h, COALESCE($an, ''))
                     """, values);
                 var id = (long)Scalar(connection, "SELECT last_insert_rowid()")!;
                 Index(connection, id, one.Subject, one.FromName + " " + one.FromAddress, one.To, one.Preview);
                 Remember(connection, one.FromName, one.FromAddress, 0, one.Date.ToUnixTimeMilliseconds());
                 added.Add(id);
             }
-            else if (isTouched) Execute(connection, "UPDATE message SET isAnswered = $ia, isForwarded = $if WHERE id = $i", values);
+            else if (isTouched) Execute(connection, "UPDATE message SET isAnswered = $ia, isForwarded = $if, attachmentNames = COALESCE($an, attachmentNames) WHERE id = $i", values);
             else
                 Execute(connection, """
                     UPDATE message SET folder = $f, subject = $s, fromName = $fn, fromAddress = $fa, recipients = $to, preview = CASE WHEN $p = '' THEN preview ELSE $p END, date = $d, size = $z, isRead = $ir, isStarred = $is,
-                        isAnswered = $ia, isForwarded = $if, isDraft = $id, hasAttachments = $h WHERE id = $i
+                        isAnswered = $ia, isForwarded = $if, isDraft = $id, hasAttachments = $h, attachmentNames = COALESCE($an, attachmentNames) WHERE id = $i
                     """, values);
         }
         return added;
+    });
+
+    /// <summary>One name a line.</summary>
+    private static string Names(IEnumerable<string> names) => string.Join('\n', names.Select(name => name.ReplaceLineEndings(" ").Trim()).Where(name => name.Length > 0));
+
+    /// <summary>Messages of a folder with attachments nobody knows the names of.</summary>
+    public IReadOnlyList<(long Id, string Remote)> Nameless(long folder) => Read(connection => List(connection, row => (row.GetInt64(0), row.GetString(1)),
+        "SELECT id, remote FROM message WHERE folder = $f AND hasAttachments = 1 AND attachmentNames = '' ORDER BY date DESC", ("$f", folder)));
+
+    public void PutNames(IEnumerable<(long Id, IEnumerable<string> Names)> known) => Write(connection =>
+    {
+        foreach (var (id, names) in known) Execute(connection, "UPDATE message SET attachmentNames = $n WHERE id = $i", ("$n", Names(names)), ("$i", id));
     });
 
     /// <summary>The conversation of a message whose source knows none: that of a message it refers to, else the oldest one it names, else its own.</summary>
@@ -140,7 +152,7 @@ public sealed partial class MailStore
 
     /// <summary>Keeps a message as it came and makes its text searchable.</summary>
     /// <param name="raw">null: only the text; the message lies in an archive already.</param>
-    public void Keep(long message, byte[]? raw, string text, string? preview = null, bool? hasAttachments = null)
+    public void Keep(long message, byte[]? raw, string text, string? preview = null, IReadOnlyList<string>? attachmentNames = null)
     {
         // A number is never used again and a message never changes: what is there is right. Two may fetch the same one at once.
         if (raw is not null && !File.Exists(FileOf(message)))
@@ -155,8 +167,8 @@ public sealed partial class MailStore
         {
             var line = List(connection, row => (row.GetString(0), row.GetString(1), row.GetString(2)), "SELECT subject, fromName || ' ' || fromAddress, recipients FROM message WHERE id = $i", ("$i", message));
             if (line.Count == 0) return;
-            Execute(connection, "UPDATE message SET isKept = CASE WHEN $k THEN 1 ELSE isKept END, preview = CASE WHEN preview = '' THEN $p ELSE preview END, hasAttachments = COALESCE($h, hasAttachments) WHERE id = $i",
-                ("$k", raw is not null), ("$p", preview ?? ""), ("$h", hasAttachments), ("$i", message));
+            Execute(connection, "UPDATE message SET isKept = CASE WHEN $k THEN 1 ELSE isKept END, preview = CASE WHEN preview = '' THEN $p ELSE preview END, hasAttachments = COALESCE($h, hasAttachments), attachmentNames = COALESCE($an, attachmentNames) WHERE id = $i",
+                ("$k", raw is not null), ("$p", preview ?? ""), ("$h", attachmentNames is null ? null : attachmentNames.Count > 0), ("$an", attachmentNames is null ? null : Names(attachmentNames)), ("$i", message));
             Index(connection, message, line[0].Item1, line[0].Item2, line[0].Item3, text.Length > 400_000 ? text[..400_000] : text);
         });
     }

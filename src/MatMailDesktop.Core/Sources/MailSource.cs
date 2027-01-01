@@ -47,6 +47,11 @@ public abstract class MailSource(MailStore store, MailAccount account) : IAsyncD
     public MailAccount Account { get; } = account;
     protected MailStore Store { get; } = store;
 
+    private bool _knowsNames;
+    protected string NamesKey => "names:" + Account.Id;
+    /// <summary>Old messages have the names of their attachments (the store has them since its version 2): what is missing is brought once.</summary>
+    protected bool KnowsNames => _knowsNames = _knowsNames || Store.Meta(NamesKey) is not null;
+
     /// <summary>Brings the store up to date.</summary>
     /// <param name="between">Called between two pieces: what the person did meanwhile goes first, and the window shows what is there already.</param>
     public abstract Task PullAsync(Func<Task> between, CancellationToken cancellationToken);

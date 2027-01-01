@@ -26,7 +26,7 @@ The server speaks `/api/apps/v1` (MatMail: `docs/APP-API.md`); a change of it be
 src/MatMailDesktop.Core    no window
   Business/        MatMailApp (what one running program shares; .Actions: everything a person does), SourceRunner (one per account: rounds, operations, letters), Updates, Installation, Autostart, LinuxApp, LauncherLink
   Sources/         MailSource (what a source can do), ServerSource + ServerClient (MatMail), ImapSource + ImapLink, ArchiveSource (.eml files), AutoConfig + DnsLookup (the servers of an address)
-  Store/           MailStore (one SQLite file: folders, messages, records, letters, operations), SearchText (the language of the search)
+  Store/           MailStore (one SQLite file: folders, messages, records, letters, operations), SearchText (the language of the search), SearchFilter (the fields of the search panel as its text and back)
   Cloud/           CloudSync (accounts, signatures, templates, saved searches)
   Reading/         MailRenderer (a message as safe HTML, its attachments)
   Writing/         Writer (new, answer, forward, mailto), LetterBuilder, MimeText, SafeHtml
@@ -34,7 +34,7 @@ src/MatMailDesktop.Core    no window
   Infrastructure/  AppPaths, Secrets, JsonFile, FileLog
 src/MatMailDesktop
   Program, App (one instance, setup, end), Shell (what the windows share), MainWindow (menu, search, keys), TrayIcon, Updater, Words, Ui
-  Mail/            MailPage (list and what is done with it), ConversationRow, ReaderView (the open conversation)
+  Mail/            MailPage (list and what is done with it), ConversationRow, PickArea (the check box of a row), MailDrag (on the way to a folder of the menu), ReaderView (the open conversation, or what can be done with several)
   Writing/         ComposeWindow, PeopleField
   Browser/         IBrowser with WebView2, WKWebView and WebKitGTK; LocalPages (the pages they load), MessagePage, EditorPage, Look (colours)
   Pages/, Dialogs/ one file per area; Page is the base (saving, errors at their field)
@@ -53,5 +53,7 @@ src/MatMailDesktop
 - **A list page and a page of its own to edit**, no inline editing. Footer of a form: `MatPage.FormActions(save, back, delete)`.
 - **The title bar is 68 px**, from MatDesktop, never an own size. Colours only from MatDesktop (`Use(...)`), except the circles of people.
 - **Texts** as pairs `T("Deutsch", "English")`, `F(...)` with values, with "du". One short sentence that says what to do.
+- **A click in the list counts when the button goes up** (`MailPage.OnPressed`): a drag opens nothing and marks nothing as read. `IsChoosing` tells several that are being chosen from one that is open.
+- **The store has a version** (`MailStore.Schema`): a change of its tables comes with the step from the version before, and a test that nothing is lost.
 - **Notifications** only for new mail in an inbox.
 - **Git**: commit under the user's name only, never a Claude/Anthropic co-author trailer or a "generated with" line.

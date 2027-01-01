@@ -33,6 +33,8 @@ public sealed class ServerSource(MailStore store, MailAccount account, ServerCli
         await between();
         var state = await client.GetAsync<StateAnswer>("sync/state", cancellationToken);
         var words = Words(state);
+        // The server has learned the names of old attachments: they come once, with everything else.
+        if (state.HasAttachmentNames && !KnowsNames) Store.RecheckOnce(Account.Id, NamesKey);
         var folders = Store.Folders(Account.Id).ToDictionary(folder => folder.Remote);
         // The inbox first: that is what somebody waits for.
         var asked = state.Folders.Where(one => folders.ContainsKey(Text(one.Id))).OrderBy(one => folders[Text(one.Id)].Kind switch { FolderKind.Inbox => 0, FolderKind.Drafts or FolderKind.Sent => 1, FolderKind.Junk or FolderKind.Trash => 3, _ => 2 }).ToList();
@@ -92,7 +94,7 @@ public sealed class ServerSource(MailStore store, MailAccount account, ServerCli
     {
         Remote = Text(one.Id), MessageId = (one.MessageId ?? "").Trim('<', '>', ' '), Thread = $"{one.MailboxId}:{(one.ThreadKey is { Length: > 0 } key ? key : "m" + one.Id)}", Subject = one.Subject ?? "", FromName = one.FromName ?? "",
         FromAddress = one.FromAddress ?? "", To = one.ToSummary ?? "", Preview = one.Preview ?? "", Date = new DateTimeOffset(DateTime.SpecifyKind(one.ReceivedDate, DateTimeKind.Utc)), Size = one.SizeBytes,
-        IsRead = one.IsRead || one.IsDeleted, IsStarred = one.IsStarred, IsAnswered = one.IsAnswered, IsForwarded = one.IsForwarded, IsDraft = one.IsDraft, HasAttachments = one.HasAttachments
+        IsRead = one.IsRead || one.IsDeleted, IsStarred = one.IsStarred, IsAnswered = one.IsAnswered, IsForwarded = one.IsForwarded, IsDraft = one.IsDraft, HasAttachments = one.HasAttachments, AttachmentNames = one.AttachmentNames
     };
 
     private void Take(ServerBootstrap start)

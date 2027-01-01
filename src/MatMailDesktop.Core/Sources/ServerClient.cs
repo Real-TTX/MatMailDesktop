@@ -23,9 +23,9 @@ internal sealed record ServerBootstrap(ServerBootstrapUser User, List<ServerMail
 internal sealed record ServerBootstrapUser(long Id, string Name);
 
 internal sealed record FolderState(long Id, long MailboxId, string Cursor, int Total, int Unread);
-internal sealed record StateAnswer(List<FolderState> Folders);
+internal sealed record StateAnswer(List<FolderState> Folders, bool HasAttachmentNames = false);
 internal sealed record ServerMessage(long Id, long MailboxId, long FolderId, string? MessageId, string? ThreadKey, string? Subject, string? FromName, string? FromAddress, string? ToSummary, string? Preview, DateTime ReceivedDate,
-    long SizeBytes, bool IsRead, bool IsStarred, bool IsAnswered, bool IsForwarded, bool IsDraft, bool IsDeleted, bool HasAttachments);
+    long SizeBytes, bool IsRead, bool IsStarred, bool IsAnswered, bool IsForwarded, bool IsDraft, bool IsDeleted, bool HasAttachments, List<string>? AttachmentNames = null);
 internal sealed record ChangesAnswer(bool Reset, List<ServerMessage>? Messages, string Cursor, bool More, int Total);
 internal sealed record MessagesAnswer(List<ServerMessage> Messages, string? Next);
 internal sealed record IdsAnswer(List<long> Ids);

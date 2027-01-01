@@ -81,6 +81,7 @@ public sealed partial class ArchiveSource(MailStore store, MailAccount account) 
                 await PullAsync(folder, states, between, cancellationToken);
                 await between();
             }
+            if (!KnowsNames) Store.SetMeta(NamesKey, "1");
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { throw Unreachable(exception); }
     }
@@ -109,7 +110,7 @@ public sealed partial class ArchiveSource(MailStore store, MailAccount account) 
                 if (file.Name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) && file.LastWriteTimeUtc < DateTime.UtcNow.AddDays(-1)) { file.Delete(); continue; }
                 if (!file.Extension.Equals(".eml", StringComparison.OrdinalIgnoreCase)) continue;
                 var time = file.LastWriteTimeUtc.Ticks;
-                if (known.TryGetValue(file.Name, out var before) && before.Size == file.Length && before.Time == time) { now[file.Name] = before; continue; }
+                if (KnowsNames && known.TryGetValue(file.Name, out var before) && before.Size == file.Length && before.Time == time) { now[file.Name] = before; continue; }
                 byte[] raw;
                 // Another program is still writing it: the next look finds it.
                 try { raw = await File.ReadAllBytesAsync(file.FullName, cancellationToken); }

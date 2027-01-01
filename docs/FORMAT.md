@@ -162,8 +162,9 @@ That of MatMail's web client (MatMail `Messaging/MailQuery.cs`), the same in eve
 
 | Term | Meaning |
 | --- | --- |
-| `word`, `"a phrase"` | in the subject, sender, recipients or text; upper and lower case are the same |
+| `word`, `"a phrase"` | in the subject, sender, recipients, text or the name of an attachment; upper and lower case are the same |
 | `from:`/`von:`, `to:`/`an:` (with Cc), `subject:`/`betreff:` | in that field |
+| `filename:`/`datei:`, `dateiname:`, `anhang:` | the name of an attachment contains it: `filename:pdf`, `filename:"angebot 2026"`, `filename:(a OR b)`, `-filename:ics` |
 | `has:attachment`/`hat:anhang` | with an attachment |
 | `is:`/`ist:` `unread read starred answered draft` / `ungelesen gelesen markiert beantwortet entwurf` | state |
 | `in:`/`ordner:` `inbox sent drafts archive trash spam anywhere`, or the name or path of a folder | place; without it everything but the trash and spam |
@@ -172,6 +173,16 @@ That of MatMail's web client (MatMail `Messaging/MailQuery.cs`), the same in eve
 | `-term`, `a OR b` (`a \| b`), `( … )`, `{a b}` (either), `from:(anna OR ben)` | not, either, groups |
 
 An unknown operator is a plain word. Clients write the English operators into a view.
+
+### The names of attachments
+
+- **Server:** a message of `changes` and of the lists has `attachmentNames`, an array of texts. An older server leaves it out: what a client knows stays. `GET sync/state` has `hasAttachmentNames: true` once the server knows the names of its old messages too. A client that sees this for the first time forgets its folder cursors of the account **once** (the texts it keeps stay), so the names arrive; it remembers that it did.
+- **IMAP** and the **archive:** the names come from the message (`BODYSTRUCTURE`, the `.eml` file). What was read before a client knew names is asked for once more.
+
+### The search panel
+
+Its fields are written as text of this language and read back from it (`SearchFilter`, the web client's `mail-search.js`): `from: to: subject: filename:`, the words, `-without`, `in: newer_than: after: before: larger: smaller:` (in `M`), `has:attachment is:unread is:starred`.
+Words with `OR` go into brackets when a field is set as well. A text with `OR` or brackets outside an operator stays one text, and so does everything no field has a place for.
 
 ## 4. The outbox
 

@@ -110,12 +110,13 @@ public static partial class MimeText
     public static MessageNews News(MimeMessage message, string remote, long size, DateTimeOffset otherwise)
     {
         var from = message.From.Mailboxes.FirstOrDefault();
+        List<string> files = [.. Reading.MailRenderer.Attachments(message).Select(file => file.Name)];
         List<string> references = [.. message.References];
         if (message.InReplyTo is { Length: > 0 } parent && !references.Contains(parent)) references.Add(parent);
         return new MessageNews
         {
             Remote = remote, MessageId = message.MessageId ?? "", References = references, Subject = message.Subject ?? "", FromName = from?.Name ?? "", FromAddress = from?.Address ?? "", To = Names(message.To.Mailboxes.Concat(message.Cc.Mailboxes)),
-            Preview = Preview(PlainText(message)), Date = message.Headers.Contains(HeaderId.Date) && message.Date != DateTimeOffset.MinValue ? message.Date : otherwise, Size = size, HasAttachments = Reading.MailRenderer.Attachments(message).Count > 0
+            Preview = Preview(PlainText(message)), Date = message.Headers.Contains(HeaderId.Date) && message.Date != DateTimeOffset.MinValue ? message.Date : otherwise, Size = size, HasAttachments = files.Count > 0, AttachmentNames = files
         };
     }
 

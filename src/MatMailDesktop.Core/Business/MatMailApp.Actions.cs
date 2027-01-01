@@ -75,6 +75,10 @@ public sealed partial class MatMailApp
         Told(own.Select(message => message.Account));
     }
 
+    /// <summary>Whether <see cref="MoveAsync"/> would put any of them into the folder.</summary>
+    public bool CanMove(IReadOnlyList<Message> messages, Folder target) => target is { CanEdit: true, CanSelect: true } && target.Kind != FolderKind.Drafts && messages.Any(message => message.Folder != target.Id && CanEdit(message))
+        && (messages.All(message => message.Account == target.Account) || (Account(target.Account) is { IsArchive: true } && target.Kind != FolderKind.Trash));
+
     /// <summary>Within an account the source moves them; into an archive each is written, read back and only then put into the trash of its account.</summary>
     /// <param name="keepsOriginal">A copy: the account keeps its own.</param>
     public async Task<Action?> MoveAsync(IReadOnlyList<Message> messages, Folder target, bool keepsOriginal, CancellationToken cancellationToken)
