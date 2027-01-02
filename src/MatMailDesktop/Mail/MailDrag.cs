@@ -42,7 +42,8 @@ internal sealed class MailDrag : IDisposable
         _layer = OverlayLayer.GetOverlayLayer(window) ?? throw new InvalidOperationException("The window has no layer above its page.");
         _layer.Children.Add(_frame);
         _layer.Children.Add(_ghost);
-        _scrolling.Tick += (_, _) => Scroll();
+        // The menu may be drawn anew below a mouse that rests: a folder comes, a count changes.
+        _scrolling.Tick += (_, _) => { Scroll(); Move(_at, _held); };
         _scrolling.Start();
     }
 

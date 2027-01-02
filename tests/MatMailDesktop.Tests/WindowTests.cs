@@ -459,8 +459,13 @@ public sealed class WindowTests
         var page = (MailPage)window.Current!;
         // The first account is the company with these messages.
         MatDesktop.MatNavItem Entry(string title) => window.Nav.Entries.First(item => item.Label.Trim() == title);
-        async Task DragAsync(Point from, Point to, RawInputModifiers held = RawInputModifiers.None, Func<Task>? before = null)
+        async Task DragAsync(Func<Point> start, Func<Point> end, RawInputModifiers held = RawInputModifiers.None, Func<Task>? before = null)
         {
+            // Folders and counts still arrive: where everything stands is asked when the menu rests.
+            List<Point> Places() => [.. window.Nav.Entries.Where(item => item.IsEffectivelyVisible).Select(item => At(window, item)), start()];
+            var (stood, since) = (Places(), 0);
+            await Until(() => { var now = Places(); since = now.SequenceEqual(stood) ? since + 1 : 0; stood = now; return since > 10; });
+            var (from, to) = (start(), end());
             window.MouseMove(from);
             window.MouseDown(from, MouseButton.Left);
             window.MouseMove(from + new Point(-20, 4), held | RawInputModifiers.LeftMouseButton);
@@ -472,7 +477,7 @@ public sealed class WindowTests
         var (minutes, news) = (Mail("Protokoll vom Montag"), Mail("Unser Newsletter"));
 
         // One that is not chosen: it goes without being opened.
-        await DragAsync(At(window, Row(window, "Unser Newsletter")), At(window, Entry("Projekte")), before: async () =>
+        await DragAsync(() => At(window, Row(window, "Unser Newsletter")), () => At(window, Entry("Projekte")), before: async () =>
         {
             await Says(window, "Verschieben nach Projekte");
             await Shot(window, "45-drag");
@@ -488,7 +493,7 @@ public sealed class WindowTests
         // Several of one account.
         page.Pick(page.Rows.First(row => row.Newest.Subject == "Unser Newsletter").Key);
         page.Pick(page.Rows.First(row => row.Newest.Subject == "Protokoll vom Montag").Key);
-        await DragAsync(At(window, Row(window, "Protokoll vom Montag")), At(window, Entry("Projekte")), before: () => Shot(window, "46-drag-several"));
+        await DragAsync(() => At(window, Row(window, "Protokoll vom Montag")), () => At(window, Entry("Projekte")), before: () => Shot(window, "46-drag-several"));
         await Until(() => news.Folder == 77 && minutes.Folder == 77);
         await PressAsync(window, "Rückgängig");
         await Until(() => news.Folder == place.Server.FolderOf("Inbox") && minutes.Folder == place.Server.FolderOf("Inbox"));
@@ -504,11 +509,11 @@ public sealed class WindowTests
         foreach (var one in window.Places.Values.Where(one => one.Folder is not null))
             Assert.Equal((one.Folder!.Account == message[0].Account && one.Kind is not (FolderKind.Drafts or FolderKind.Inbox)) || (app.Account(one.Folder.Account)!.IsArchive && one.Kind != FolderKind.Trash), window.FolderOf(one.Key, message) is not null);
         page.ChooseNone();
-        await DragAsync(At(window, Row(window, "Protokoll vom Montag")), At(window, Entry("Entwürfe")), before: () => Says(window, "Protokoll vom Montag"));
+        await DragAsync(() => At(window, Row(window, "Protokoll vom Montag")), () => At(window, Entry("Entwürfe")), before: () => Says(window, "Protokoll vom Montag"));
         Assert.Equal(place.Server.FolderOf("Inbox"), minutes.Folder);
 
         // Escape: nothing happens.
-        await DragAsync(At(window, Row(window, "Protokoll vom Montag")), At(window, Entry("Projekte")), before: () => { window.Press(Key.Escape, KeyModifiers.None); return Task.CompletedTask; });
+        await DragAsync(() => At(window, Row(window, "Protokoll vom Montag")), () => At(window, Entry("Projekte")), before: () => { window.Press(Key.Escape, KeyModifiers.None); return Task.CompletedTask; });
         await Task.Delay(200);
         Assert.Equal(place.Server.FolderOf("Inbox"), minutes.Folder);
 
@@ -516,7 +521,7 @@ public sealed class WindowTests
         var archive = app.Accounts.First(account => account.IsArchive);
         window.Nav.Find("folder:" + app.Store.Folders(archive.Id)[0].Id)!.BringIntoView();
         await Shot(window, "47-archive");
-        await DragAsync(At(window, Row(window, "Protokoll vom Montag")), At(window, window.Nav.Find("folder:" + app.Store.Folders(archive.Id)[0].Id)!), RawInputModifiers.Control, () => Says(window, "Kopieren nach"));
+        await DragAsync(() => At(window, Row(window, "Protokoll vom Montag")), () => At(window, window.Nav.Find("folder:" + app.Store.Folders(archive.Id)[0].Id)!), RawInputModifiers.Control, () => Says(window, "Kopieren nach"));
         await Until(() => app.Store.Messages(new MailView { Accounts = [archive.Id] }).Count == 1);
         Assert.Equal(place.Server.FolderOf("Inbox"), minutes.Folder);
     });
