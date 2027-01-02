@@ -88,6 +88,8 @@ public sealed partial class LiveTests : IAsyncLifetime
         await other.ConnectServerAsync(place.Url, start => _ = Web.ConfirmAsync(start.VerificationUrl, "Input.LoginName", "Input.Password", place), default);
         await Ready(other, other.Account(account.Id)!);
         await Until(() => In(other, account, FolderKind.Archive, lost.Subject).Count == 1, 40);
+        // It has loaded no text of it: the name of the file comes from the server.
+        await Until(() => other.Store.Messages(new MailView { Query = "datei:märz", Accounts = [account.Id] }).Any(one => one.Subject == "Live " + _mark), 30);
         other.MarkRead(In(other, account, FolderKind.Inbox, "Unterwegs " + _mark), true);
         await Until(() => In(app, account, FolderKind.Inbox, "Unterwegs " + _mark)[0].IsRead, 40);
         foreach (var one in app.Accounts) await app.RemoveAsync(one, default);
